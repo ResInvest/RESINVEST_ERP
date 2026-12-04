@@ -20,6 +20,7 @@
   if (!R.Yard && typeof require === "function") require("./yard.js");
   if (!R.YardPlan && typeof require === "function") require("./yardplan.js");
   if (!R.Eudr && typeof require === "function") require("./eudr.js");
+  if (!R.Orders && typeof require === "function") require("./orders.js");
   const t = (s, p) => R.I18N.t(s, p);
   const N_ = s => s;
   const str = v => String(v == null ? "" : v).trim();
@@ -113,6 +114,13 @@
     "load.record": { perm: "load.run", run: (s, a, c) => R.YardPlan.record(s, a, c) },
     "load.finish": { perm: "load.run", run: (s, a, c) => R.YardPlan.finish(s, a, c) },
     /* ---- EUDR — drewno surowe (uprawnienia według ról EUDR — sprawdza silnik R.Eudr) ---- */
+    /* ---- zamówienia zakupu i zlecenia (papier firmowy) ---- */
+    "order.save": { perm: "orders.edit", run: (s, a, c) => R.Orders.save(s, a, c) },
+    "order.status": { perm: "orders.edit", run: (s, a, c) => R.Orders.setStatus(s, a, c) },
+    "order.link": { perm: "orders.edit", run: (s, a, c) => R.Orders.link(s, a, c) },
+    "order.from": { perm: "orders.edit", run: (s, a, c) => R.Orders.draftFrom(s, a, c) },
+    "order.template": { perm: "orders.edit", run: (s, a, c) => R.Orders.saveTemplate(s, a, c) },
+    "letterhead.save": { perm: "settings.edit", run: (s, a, c) => R.Orders.saveLetterhead(s, a, c) },
     "eudr.lot.save": { run: (s, a, c) => R.Eudr.saveLot(s, a, c) },
     "eudr.lot.fromOp": { run: (s, a, c) => R.Eudr.lotFromOp(s, a, c) },
     "eudr.lot.link": { run: (s, a, c) => R.Eudr.linkOp(s, a, c) },
@@ -186,6 +194,7 @@
     out.plans = (state.plans || []).filter(p => inA(p.whId));
     for (const k of ["yard", "trains", "loadPlans"]) out[k] = (state[k] || []).filter(x => inA(x.whId));
     // EUDR: partie z dostępnych magazynów; dokumenty i wpisy DDS powiązane z tymi partiami albo tylko z dostawcą
+    out.orders = (state.orders || []).filter(o => !o.whId || inA(o.whId));
     out.eudrLots = (state.eudrLots || []).filter(l => !l.whId || inA(l.whId));
     const lotIds = new Set(out.eudrLots.map(l => l.id)), lotOk = x => !(x.lotIds || []).length || x.lotIds.some(id => lotIds.has(id));
     out.eudrDocs = (state.eudrDocs || []).filter(lotOk);

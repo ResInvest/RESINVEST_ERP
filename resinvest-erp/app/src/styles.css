@@ -1706,3 +1706,21 @@ tr.ynext-row td:first-child{box-shadow:inset 4px 0 0 #22C55E} tr.ybest td{backgr
 .eu-guide summary,details.card>summary{list-style:none;cursor:pointer}
 @media (max-width:900px){.eu-cols{grid-template-columns:1fr}}
 @media (max-width:640px){.eu-form,.eu-grid2{grid-template-columns:1fr}.eu-kpis{grid-template-columns:1fr 1fr}.eu-acts{justify-content:stretch}.eu-acts .btn{flex:1 1 45%}.eu-env{font-size:var(--t-sm)}}
+
+/* ===== 3.17: zamówienia i zlecenia (papier firmowy) ===== */
+.or-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3)}
+.or-form .wide{grid-column:1/-1}.or-h{margin:var(--s3) 0 0;font-size:var(--t-md);color:var(--text-head)}
+.or-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:var(--s3)}
+.or-new{padding:10px 12px;border:1px dashed var(--border);border-radius:var(--r-md);background:var(--surface-2)}
+.or-lines td{vertical-align:top}.or-lines .ctrl{min-width:70px}.or-lines td:first-child{min-width:240px}.mt2{margin-top:4px}
+.or-row{display:flex;gap:var(--s2);flex-wrap:wrap;align-items:center}.or-sum{margin-left:auto;font-variant-numeric:tabular-nums}
+.or-preview{border:1px solid var(--border);border-radius:var(--r-md);overflow:hidden;background:#e9ece9}
+.or-preview iframe{width:100%;height:62vh;border:0;display:block}.or-preview.sm iframe{height:52vh}
+.or-lhgrid{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4)}
+.or-acts{display:flex;gap:var(--s2);flex-wrap:wrap;justify-content:flex-end}
+.or-click{cursor:pointer}.or-click:hover td{background:var(--surface-2)}.or-kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:var(--s3)}
+.or-bar{display:inline-block;width:70px;vertical-align:middle;margin-right:4px}.or-hr{border:0;border-top:1px solid var(--border);margin:var(--s4) 0}
+.or-st-DRAFT,.or-st-CANCELLED{background:var(--surface-3);color:var(--text-2)}.or-st-ISSUED,.or-st-SENT{background:var(--info-soft);color:var(--info)}
+.or-st-CONFIRMED,.or-st-PARTIAL{background:var(--warn-soft);color:var(--warn)}.or-st-DONE{background:var(--ok-soft);color:var(--ok)}
+@media (max-width:900px){.or-form{grid-template-columns:1fr 1fr}.or-lhgrid{grid-template-columns:1fr}}
+@media (max-width:640px){.or-form{grid-template-columns:1fr}.or-acts .btn{flex:1 1 45%}.or-preview iframe{height:55vh}}

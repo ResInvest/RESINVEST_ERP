@@ -51,6 +51,17 @@ Program nie korzysta z bibliotek zewnętrznych pobieranych z sieci (CDN) — wsz
 (dołączony dekoder kodów QR jsQR 1.4.0, licencja Apache-2.0: `app/vendor/jsQR.LICENSE`). Internet jest potrzebny tylko
 serwerowi do wysyłki e-maili (Resend); bez poczty zaproszenia zapisują się jako pliki `.eml`.
 
+## Nowe w 3.17.0
+
+**Zamówienia i zlecenia na papierze firmowym** — menu **Zamówienia i zlecenia** ([`docs/ZAMOWIENIA.md`](docs/ZAMOWIENIA.md)).
+- Zamówienia zakupu (ZAM) i zlecenia usług (ZLC: transport, rąbanie, usługi leśne, własne) z 5 szablonów wbudowanych i szablonów firmy (dodawanie, kopia, edycja).
+- Kontrahent z kartoteki albo nowy — z opcją dopisania do kartoteki (kontrola NIP i duplikatów); pozycje z ceną netto i VAT, sumy na żywo, kwota brutto słownie.
+- Wydruk A4 na **papierze firmowym** (logo, dane firmy, kolor, stopka, osoba podpisująca) albo „Zapisz jako PDF”; PDF programu; **puste formularze** zamówienia / zlecenia do wypełnienia ręcznie i czysty papier firmowy.
+- Szkic na podstawie dokumentu zakupu, planu zakupów dnia albo kopii; statusy (wystawione → wysłane → potwierdzone → w realizacji → zrealizowane), zmiana po wysłaniu tylko z powodem (nowa wersja), anulowanie z powodem, realizacja z powiązanych dokumentów zakupu (PZ), eksport do Excela, pełna historia.
+- Uprawnienie `orders.edit` (domyślnie Kierownik); dane w bazie serwera (kolekcja `orders`).
+- **Dyktowanie głosem** — analiza i plan wdrożenia etapami: [`docs/DYKTOWANIE.md`](docs/DYKTOWANIE.md).
+- Testy: `tests/orders317.test.mjs` (9), `tests/orders-server317.test.mjs` (1), `tests/e2e317orders.cjs` (23).
+
 ## Nowe w 3.16.0
 
 **Moduł EUDR — drewno surowe / TRACES** (rozporządzenie (UE) 2023/1115 zmienione rozporządzeniem (UE) 2025/2650) — menu **EUDR → EUDR — drewno surowe**. Szczegóły: [`docs/EUDR.md`](docs/EUDR.md).

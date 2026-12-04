@@ -25,7 +25,7 @@
   /** Tekst do zapisania w danych: struktura {k, p} (tłumaczona przy wyświetlaniu). */
   const Lx = (k, p) => ({ k, p: p || {} });
 
-  const VERSION = "3.16.0";
+  const VERSION = "3.17.0";
   const SCHEMA = 9;
   const Q = 6;                 // precyzja wewnętrzna ilości
   const EPS = 1e-6;
@@ -238,12 +238,13 @@
     "factors.edit": N_("Przeliczniki miesiąca — pozostawienie albo zmiana po zamknięciu okresu"),
     "scans.add": N_("Skany dokumentów i zdjęcia — dodawanie do operacji"), "scans.delete": N_("Skany dokumentów i zdjęcia — usuwanie"),
     "yard.edit": N_("Plan placu — pryzmy i infrastruktura"), "trains.edit": N_("Terminarz pociągów — planowanie i zatwierdzanie"),
-    "load.run": N_("Załadunek pociągu — symulacja i realizacja")
+    "load.run": N_("Załadunek pociągu — symulacja i realizacja"),
+    "orders.edit": N_("Zamówienia i zlecenia — wystawianie, statusy, papier firmowy (szablony)")
   };
   const CREATE_PERMS = ["receipts.create", "issues.create", "production.create", "mm.create"];
   const ROLE_DEFAULTS = {
     admin: ["*"],
-    kierownik: [...CREATE_PERMS, "mm.receive", "op.approve", "documents.cancel", "documents.delete", "documents.correct", "inventory.correct", "production.correct", "sales.correct", "purchases.correct", "inv.open", "inv.count", "inv.close", "factors.edit", "fleet.edit", "master.edit", "planner.edit", "report.view", "reports.export", "history.read", "users.read", "scans.add", "scans.delete", "yard.edit", "trains.edit", "load.run"],
+    kierownik: [...CREATE_PERMS, "mm.receive", "op.approve", "documents.cancel", "documents.delete", "documents.correct", "inventory.correct", "production.correct", "sales.correct", "purchases.correct", "inv.open", "inv.count", "inv.close", "factors.edit", "fleet.edit", "master.edit", "planner.edit", "report.view", "reports.export", "history.read", "users.read", "scans.add", "scans.delete", "yard.edit", "trains.edit", "load.run", "orders.edit"],
     magazynier: [...CREATE_PERMS, "mm.receive", "inv.count", "report.view", "history.read", "scans.add", "yard.edit", "load.run"],
     obserwator: ["report.view", "history.read"],
     audytor: ["report.view", "reports.export", "history.read", "audit.read", "users.read"]
@@ -521,7 +522,7 @@
       config: Object.assign({ m3_mp: 4, mp_t: 0.33, woodTPerM3: 0.952, t_gj: 8.5, currency: "zł", kmRateDefault: 5, chipRateDefault: 10, wagonMPDefault: 120, maxWagons: 60, companyDomains: ["resinvest.group"], requireApproval: false, allowSelfRegistration: false, mmMode: "two", docNumbering: "wz", factorHistory: [] }, config || {}),
       warehouses: [], users: [], products: [], partners: [], carriers: [], extraTypes: [],
       fleet: { vehicles: [], drivers: [], chippers: [], operators: [] },
-      operations: [], drafts: [], ledger: [], inventory: [], audit: [], seq: {}, rolePerms: {}, plans: [], notices: [], templates: [], yard: [], trains: [], loadPlans: [], eudrLots: [], eudrDocs: [], eudrDds: [], eudrSuppliers: [], eudrAudits: [], eudrTraining: [], eudrTests: [],
+      operations: [], drafts: [], ledger: [], inventory: [], audit: [], seq: {}, rolePerms: {}, plans: [], notices: [], templates: [], yard: [], trains: [], loadPlans: [], orders: [], eudrLots: [], eudrDocs: [], eudrDds: [], eudrSuppliers: [], eudrAudits: [], eudrTraining: [], eudrTests: [],
       meta: { lastMonthCheck: null, createdAt: null }
     };
   }
@@ -627,6 +628,8 @@
       }
       // rola z prawem edycji kartotek (kierownik) dostaje wpisywanie planu zakupów — także przy zmienionym zestawie uprawnień
       for (const [role, list] of Object.entries(s.rolePerms || {})) if (Array.isArray(list) && list.includes("master.edit") && !list.includes("planner.edit")) s.rolePerms[role] = list.concat("planner.edit");
+      // 3.17: zamówienia i zlecenia — role z własną listą uprawnień, które planują zakupy, dostają wystawianie zamówień
+      for (const [role, list] of Object.entries(s.rolePerms || {})) if (Array.isArray(list) && list.includes("planner.edit") && !list.includes("orders.edit")) s.rolePerms[role] = list.concat("orders.edit");
       s.schema = 9; s.version = VERSION;
       notes.push(t("Schemat 8 → 9: planer zakupów (plan dnia) i powiadomienia — skrzynka w programie, zgody, e-mail"));
     }
@@ -634,7 +637,7 @@
     // 3.11: szablony operacji — kolekcja opcjonalna (bez zmiany schematu; starsze dane i kopie zapasowe — pusta lista)
     if (!Array.isArray(s.templates)) s.templates = [];
     // 3.15: plan placu, terminarz pociągów i plany załadunku — kolekcje opcjonalne (bez zmiany schematu)
-    for (const k of ["yard", "trains", "loadPlans", "eudrLots", "eudrDocs", "eudrDds", "eudrSuppliers", "eudrAudits", "eudrTraining", "eudrTests"]) if (!Array.isArray(s[k])) s[k] = [];
+    for (const k of ["yard", "trains", "loadPlans", "orders", "eudrLots", "eudrDocs", "eudrDds", "eudrSuppliers", "eudrAudits", "eudrTraining", "eudrTests"]) if (!Array.isArray(s[k])) s[k] = [];
     // 3.12: historia przeliczników miesięcznych (bez zmiany schematu); rola zamykająca okresy decyduje o przelicznikach
     if (s.config && !Array.isArray(s.config.factorHistory)) s.config.factorHistory = [];
     for (const [role, list] of Object.entries(s.rolePerms || {})) if (Array.isArray(list) && list.includes("inv.close") && !list.includes("factors.edit")) s.rolePerms[role] = list.concat("factors.edit");

@@ -689,6 +689,7 @@
     { id: "mm", label: N_("MM"), icon: "swap" },
     { id: "transport", label: N_("Transport"), icon: "truck" },
     { id: "planer", label: N_("Planer zakupów"), icon: "calendar", perm: "report.view" },
+    { id: "zamowienia", label: N_("Zamówienia i zlecenia"), icon: "file", perm: "report.view" },
     { group: N_("Plac i kolej") },
     { id: "plac", label: N_("Plan placu"), icon: "layers", perm: "report.view" },
     { id: "pociagi", label: N_("Terminarz pociągów"), icon: "calendar", perm: "report.view" },

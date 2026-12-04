@@ -283,6 +283,8 @@
     sampleYard(s, today);
     // EUDR: przykładowe partie, dostawcy i ćwiczeniowy wpis DDS — dane fikcyjne, oznaczone
     if (RIW.Eudr) RIW.Eudr.sample(s, today);
+    // zamówienia i zlecenia — dwa dokumenty przykładowe (oznaczone)
+    if (RIW.Orders) RIW.Orders.sample(s, today);
     s.meta.createdAt = new Date().toISOString();
     s.meta.lastMonthCheck = RIW.Dates.ym(today);
     s.meta.sample = true;
