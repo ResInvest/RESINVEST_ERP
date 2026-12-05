@@ -1,6 +1,6 @@
-# ResInvest ERP 3.17 — Zamówienia i zlecenia (papier firmowy)
+# ResInvest ERP 3.17 — Generator dokumentów: zamówienia, zlecenia, WZ i PZ (papier firmowy)
 
-Menu **Zamówienia i zlecenia**. Moduł służy do wystawiania dokumentów do zakupów i usług, które firma zleca:
+Menu **Generator dokumentów**. Moduł służy do wystawiania dokumentów do zakupów i usług, które firma zleca:
 
 - **zamówienia zakupu** (ZAM) — drewno, zrębka, biomasa;
 - **zlecenia usług** (ZLC) — transport, rąbanie, usługi leśne, załadunek i inne, według własnych szablonów.
@@ -21,6 +21,27 @@ Dokument drukuje się na **papierze firmowym** (A4, z logo) albo zapisuje jako P
 | Pusty formularz zamówienia / zlecenia do wypełnienia ręcznie, czysty papier firmowy | przyciski nad rejestrem |
 | Realizacja: które dostawy (PZ) już przyszły | karta dokumentu → **Dokument zakupu** |
 | Rejestr do Excela | **Excel** |
+
+## Papier firmowy i układy dokumentów
+
+- **Papier firmowy ResInvest Commodities PL S.A.** jest domyślny:
+  - nagłówek obrazkowy na całą szerokość strony (`app/assets/letterhead/resinvest-naglowek.jpg`);
+  - stopka: siedziba, adres do korespondencji, NIP, REGON, KRS, sąd rejestrowy, kapitał zakładowy, strona www;
+  - dane i plik pochodzą z szablonu Word spółki i są zapisane w `config/app.config.json` → `letterhead`;
+  - nagłówek i stopka drukują się na każdej stronie;
+  - administrator może je zmienić w programie (**Papier firmowy**), łącznie z wymianą obrazu nagłówka.
+- **Układy wydruku** (wybierane w dokumencie i w szablonie):
+
+| Układ | Wzór | Pola |
+|---|---|---|
+| **Zamówienie** (domyślny dla ZAM) | „Zamówienie — DRENO” | tabela „pole — wartość”: przedmiot zamówienia, zamawiający, sprzedający, czas obowiązywania, miejsce i warunki odbioru, ilość (z tolerancją, np. +/-10%), jednostka, surowiec i pomiar, termin płatności, cena za jednostkę netto, szacunkowa wartość netto, metoda płatności, osoba prowadząca, uwagi (punkty); szkic drukuje się jako „ZAMÓWIENIE — PROJEKT” ze znakiem wodnym |
+| **Zlecenie** (domyślny dla ZLC) | „Zlecenie — VASCO” | sekcje w ramkach: zleceniobiorca / zleceniodawca, krótki opis usługi, cena netto (np. „Zabrze - Chorzów: 900zł/fracht”), płatność, dokładny opis usługi, rodzaj towaru, punkt wyjściowy i wejściowy, terminy załadunku, osoby prowadzące po obu stronach, miejsce i data, podpisy |
+| **Tabela pozycji z VAT** | — | wiele pozycji z VAT, sumy według stawek, kwota słownie |
+
+- **WZ i PZ** (przycisk **Dokument WZ / PZ**):
+  - dokumenty przyjęcia i wydania z ewidencji magazynowej, drukowane na papierze firmowym;
+  - zawartość: numer, daty, magazyn, dostawca / odbiorca, towar, ilość, masa, opcjonalnie ceny, kursy transportu, uwagi, podpisy;
+  - nowy dokument WZ / PZ powstaje z operacji w programie (**Nowa operacja**) — ruch magazynowy i numer nadaje ewidencja, więc nie ma drugiego wpisywania ani rozbieżności stanów.
 
 ## Zasady
 

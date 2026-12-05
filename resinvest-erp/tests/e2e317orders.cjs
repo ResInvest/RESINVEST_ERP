@@ -34,7 +34,7 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     check("Menu: pozycja „Zamówienia i zlecenia”", await page.isVisible('.nav-item[data-nav="zamowienia"]'));
     await page.click('.nav-item[data-nav="zamowienia"]'); await page.waitForSelector("#or-table");
     check("Rejestr: dokumenty przykładowe ZAM i ZLC", (await page.$$("#or-table [data-or]")).length === 2 && /ZAM\/001/.test(await page.textContent("#or-table")) && /ZLC\/002/.test(await page.textContent("#or-table")));
-    check("Ostrzeżenie: papier firmowy nieuzupełniony", /Papier firmowy nie jest uzupełniony/.test(await page.textContent("#page")));
+    check("Tytuł ekranu „Generator dokumentów”, papier firmowy domyślny (bez ostrzeżenia)", /Generator dokumentów/.test(await page.textContent("#page h2")) && !/Papier firmowy nie jest uzupełniony/.test(await page.textContent("#page")));
 
     /* ---------- papier firmowy ---------- */
     await page.click("#or-lh"); await page.waitForSelector("#lh-co");
@@ -42,7 +42,7 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     await page.fill("#lh-acc", "PL61 1090 1014 0000 0712 1981 2874"); await page.fill("#lh-bank", "Bank Testowy"); await page.fill("#lh-signer", "Anna Górska"); await page.fill("#lh-stitle", "Kierownik zakupów");
     await page.setInputFiles("#lh-logo", { name: "logo.png", mimeType: "image/png", buffer: PNG }); await page.waitForTimeout(300);
     const pv = await page.$eval("#lh-frame", f => f.srcdoc);
-    check("Podgląd papieru firmowego na żywo: nazwa firmy i logo", /RESINVEST Spółka z o\.o\./.test(pv) && /data:image\/png;base64/.test(pv));
+    check("Podgląd papieru firmowego: nagłówek obrazkowy firmy (domyślny) i dane w stopce", /class="banner" src="data:image\/jpeg;base64/.test(pv) && /RESINVEST Spółka z o\.o\./.test(pv) && /Adres do korespondencji: ul\. Legionów 83/.test(pv) && /KRS: 0000411384/.test(pv));
     await page.click("#lh-save"); await page.waitForSelector("#lh-co", { state: "detached" });
     const L = (await S(page)).config.letterhead;
     check("Papier firmowy zapisany (dane, logo, osoba podpisująca)", L.company === "RESINVEST Spółka z o.o." && /^data:image\/png/.test(L.logo) && L.signer === "Anna Górska");
@@ -51,7 +51,7 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     const p0 = (await S(page)).partners.length;
     await page.click("#or-new"); await page.waitForSelector("#of-kind");
     await page.selectOption("#of-tpl", "tpl_zlc_transport"); await page.waitForTimeout(100);
-    check("Szablon wypełnia rodzaj, tytuł, warunki i pozycję", (await page.inputValue("#of-kind")) === "ZLC" && (await page.inputValue("#of-title")) === "Zlecenie transportu" && /Przewoźnik/.test(await page.inputValue("#of-cond")) && (await page.inputValue("#ol-n0")) === "Transport drewna / biomasy");
+    check("Szablon wypełnia rodzaj, układ, opis usługi i pozycję (wzór zlecenia firmy)", (await page.inputValue("#of-kind")) === "ZLC" && (await page.inputValue("#of-title")) === "Zlecenie transportu" && (await page.inputValue("#of-layout")) === "zlecenie" && /wywrotka/.test(await page.inputValue("#of-short")) && (await page.inputValue("#ol-n0")) === "Zabrze - Chorzów" && (await page.inputValue("#ol-u0")) === "fracht");
     await page.selectOption("#of-partner", "__new"); await page.waitForSelector("#of-pn");
     await page.fill("#of-pn", "Przewozy Test sp. z o.o."); await page.fill("#of-pnip", "6341111117"); await page.fill("#of-pcity", "Gliwice"); await page.check("#of-psave");
     await page.fill("#ol-q0", "3"); await page.fill("#ol-c0", "450");
@@ -64,7 +64,7 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     check("Zlecenie zapisane: numer ZLC, kontrahent dopisany do kartoteki", z && /^ZLC\/\d{3}\/12\/2026$/.test(z.no) && st1.partners.length === p0 + 1 && R_name(st1, z.partnerId) === "Przewozy Test sp. z o.o." && z.gross === 1906.5, z && z.no);
     function R_name(s, id) { const p = s.partners.find(x => x.id === id); return p && p.name; }
     const doc = await page.$eval("#or-frame", f => f.srcdoc);
-    check("Karta: podgląd wydruku na papierze firmowym (logo, firma, ZLECENIE nr, wykonawca, słownie, podpis)", /data:image\/png/.test(doc) && /RESINVEST Spółka z o\.o\./.test(doc) && /ZLECENIE nr ZLC\//.test(doc) && /Przewozy Test/.test(doc) && /tysiąc dziewięćset sześć złotych 50\/100/.test(doc) && /Anna Górska, Kierownik zakupów/.test(doc));
+    check("Karta: zlecenie w układzie firmowym (nagłówek, Zleceniobiorca / Zleceniodawca, cena netto, płatność, „Zlecenie nr”)", /class="banner"/.test(doc) && /Firma: RESINVEST Spółka z o\.o\./.test(doc) && /Firma: Przewozy Test/.test(doc) && /Zabrze - Chorzów: 450zł\/fracht × 3;/.test(doc) && /Płatność: 14 dni od daty wystawienia faktury/.test(doc) && /Zlecenie — projekt nr ZLC\//.test(doc) && /class="wmk">PROJEKT/.test(doc));
 
     /* ---------- statusy i wydruk ---------- */
     await page.click('[data-st="ISSUED"]'); await page.waitForSelector('#or-card [data-st="SENT"]');
@@ -74,7 +74,7 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     const [pop] = await Promise.all([page.waitForEvent("popup"), page.click("#oc-print")]);
     await pop.waitForLoadState();
     const printed = await pop.content();
-    check("Wydruk A4: okno drukowania z dokumentem na papierze firmowym", /@page\{size:A4/.test(printed) && /ZLECENIE nr ZLC/.test(printed) && /data:image\/png/.test(printed));
+    check("Wydruk A4: okno drukowania z dokumentem na papierze firmowym (nagłówek i stopka na każdej stronie)", /@page\{size:A4/.test(printed) && /Zlecenie nr ZLC/.test(printed) && /class="banner"/.test(printed) && /<thead><tr><td><\/td><\/tr><\/thead><tfoot>/.test(printed) && !/class="wmk"/.test(printed));
     await pop.close();
     const [pdf] = await Promise.all([page.waitForEvent("download"), page.click("#oc-pdf")]);
     check("PDF programu do pobrania", /^ZLC_ZLC-/.test(pdf.suggestedFilename()) && /\.pdf$/.test(pdf.suggestedFilename()), pdf.suggestedFilename());
@@ -91,12 +91,26 @@ const closeModals = page => page.evaluate(() => document.querySelectorAll(".scri
     const [b1] = await Promise.all([page.waitForEvent("popup"), page.click("#or-blank-zam")]);
     await b1.waitForLoadState();
     const blank = await b1.content();
-    check("Pusty formularz zamówienia do wypełnienia ręcznie (12 wierszy, papier firmowy)", /ZAMÓWIENIE nr/.test(blank) && (blank.match(/class="blank"/g) || []).length === 12 && /RESINVEST Spółka/.test(blank));
+    check("Pusty formularz zamówienia (pola wzoru firmy, papier firmowy)", /ZAMÓWIENIE nr/.test(blank) && /Przedmiot zamówienia/.test(blank) && /Surowiec i pomiar/.test(blank) && /RESINVEST Spółka/.test(blank));
     await b1.close();
     const [b2] = await Promise.all([page.waitForEvent("popup"), page.click("#or-paper")]);
     await b2.waitForLoadState();
     check("Czysty papier firmowy", /RESINVEST Spółka/.test(await b2.content()) && !/ZAMÓWIENIE nr/.test(await b2.content()));
     await b2.close();
+
+    /* ---------- WZ / PZ z ewidencji ---------- */
+    await page.click("#or-wzpz"); await page.waitForSelector("#wz-body [data-wzp]");
+    await page.selectOption("#wz-t", "WZ"); await page.waitForTimeout(100);
+    const [w1] = await Promise.all([page.waitForEvent("popup"), page.click("#wz-body [data-wzp] >> nth=0")]);
+    await w1.waitForLoadState();
+    const wz = await w1.content();
+    check("Dokument WZ z ewidencji na papierze firmowym (numer, odbiorca, towar, podpisy)", /WZ — WYDANIE ZEWNĘTRZNE/.test(wz) && /Odbiorca/.test(wz) && /Odebrał/.test(wz) && /class="banner"/.test(wz));
+    await w1.close();
+    await page.selectOption("#wz-t", "PZ"); await page.waitForTimeout(100);
+    const [w2] = await Promise.all([page.waitForEvent("popup"), page.click("#wz-body [data-wzp] >> nth=0")]);
+    await w2.waitForLoadState();
+    check("Dokument PZ z ewidencji na papierze firmowym", /PZ — PRZYJĘCIE ZEWNĘTRZNE/.test(await w2.content()) && /Dostawca/.test(await w2.content()));
+    await w2.close(); await closeModals(page);
 
     /* ---------- z dokumentu zakupu + realizacja ---------- */
     await page.click("#or-src"); await page.waitForSelector("#sr-op");

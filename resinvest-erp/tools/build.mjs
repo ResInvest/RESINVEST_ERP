@@ -72,6 +72,17 @@ export function loadConfig() {
     cfg.startup.testAdmin = { email: String(ta.email).trim().toLowerCase(), name: String(ta.name || "Administrator testowy"), password: String(ta.password) };
   }
   cfg.sampleData = raw.sampleData === true;
+  // 3.17: domyślny papier firmowy (dane spółki + obraz nagłówka wbudowany jako data URL — program działa bez sieci)
+  if (raw.letterhead && typeof raw.letterhead === "object") {
+    const L = Object.assign({}, raw.letterhead);
+    if (L.bannerFile) {
+      const f = join(ROOT, L.bannerFile), ext = L.bannerFile.split(".").pop().toLowerCase();
+      if (!existsSync(f)) throw new Error(`config/app.config.json: brak pliku nagłówka ${L.bannerFile}`);
+      L.banner = `data:image/${ext === "jpg" ? "jpeg" : ext};base64,${readFileSync(f).toString("base64")}`;
+    }
+    delete L.bannerFile;
+    cfg.letterhead = L;
+  }
   // 3.16: EUDR — adresy oficjalnego systemu EUDR (TRACES) do przycisku „Otwórz oficjalny system” (tylko adresy stron;
   // dane dostępowe nigdy nie trafiają do programu w przeglądarce)
   const tr = (raw.eudr && raw.eudr.traces) || {};

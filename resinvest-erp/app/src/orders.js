@@ -44,29 +44,36 @@
   const FLOW = { DRAFT: ["ISSUED"], ISSUED: ["SENT", "CONFIRMED"], SENT: ["CONFIRMED", "ISSUED"], CONFIRMED: ["PARTIAL", "DONE"], PARTIAL: ["DONE", "CONFIRMED"], DONE: ["PARTIAL"] };
   const EDITABLE = ["DRAFT", "ISSUED", "SENT", "CONFIRMED", "PARTIAL"];
   const VAT = { "23": "23%", "8": "8%", "5": "5%", "0": "0%", zw: "zw.", np: "np." };
-  const UNITS = ["m3", "MP", "t", "szt.", "km", "godz.", "kurs", "usł.", "kpl."];
+  const UNITS = ["m3", "MP", "t", "szt.", "km", "godz.", "kurs", "fracht", "usł.", "kpl."];
+  /** Jednostka na dokumencie (jak w dokumentach firmy: mp, m³). */
+  const unitLabel = u => ({ MP: "mp", m3: "m³" })[u] || u || "";
+  /** Układ wydruku: zamówienie (tabela „pole — wartość”), zlecenie (ramki), tabela pozycji z VAT. */
+  const LAYOUTS = { zamowienie: "Zamówienie — tabela „pole — wartość”", zlecenie: "Zlecenie — sekcje w ramkach", tabela: "Tabela pozycji z VAT" };
+  const layoutOf = o => LAYOUTS[o.layout] ? o.layout : o.kind === "ZLC" ? "zlecenie" : "zamowienie";
+  const PAY_BASIS = { wystawienia: "od daty wystawienia faktury", otrzymania: "od daty otrzymania faktury", dostawy: "od dnia dostawy", "": "" };
+  const PAY_DOC = { przelew: "Przelew bankowy na wskazany nr konta", gotowka: "Gotówka", karta: "Karta płatnicza" };
   const PAY = { przelew: "Przelew", gotowka: "Gotówka", karta: "Karta" };
   /** Szablony wbudowane (firma dopisuje własne w konfiguracji — state.config.orderTemplates). */
+  const NOTES_VAT = "Uzgodniona cena jest ceną netto i będzie powiększona o obowiązujący podatek VAT.\nSprzedający wystawi Zamawiającemu fakturę VAT.\nZamawiający oświadcza, że jest płatnikiem VAT zarejestrowanym w Urzędzie Skarbowym w Katowicach i posiada NIP: 2060002073.";
   const BUILTIN = [
-    { id: "tpl_zam_drewno", kind: "ZAM", name: "Zamówienie drewna / biomasy", title: "Zamówienie dostawy drewna",
-      intro: "Zamawiamy dostawę niżej wymienionego surowca na warunkach określonych w niniejszym zamówieniu.",
-      conditions: "1. Dostawa wraz z dokumentem dostawy (WZ / kwit wywozowy) i informacją o pochodzeniu drewna.\n2. Ilość ustalana na podstawie pomiaru przy przyjęciu (m³ / MP / ważenie).\n3. Faktura z numerem niniejszego zamówienia.",
-      lines: [{ name: "Drewno opałowe", unit: "m3", vat: "8" }], payDays: 14 },
-    { id: "tpl_zam_zrebka", kind: "ZAM", name: "Zamówienie zrębki", title: "Zamówienie dostawy zrębki",
-      intro: "Zamawiamy dostawę zrębki drzewnej o parametrach jakościowych uzgodnionych w umowie.",
-      conditions: "1. Wilgotność i granulacja zgodnie z umową; próbki pobierane przy przyjęciu.\n2. Rozliczenie według ilości MP / ton potwierdzonych przy przyjęciu.\n3. Faktura z numerem niniejszego zamówienia.",
-      lines: [{ name: "Zrębka drzewna", unit: "MP", vat: "8" }], payDays: 14 },
-    { id: "tpl_zlc_transport", kind: "ZLC", name: "Zlecenie transportowe", title: "Zlecenie transportu",
-      intro: "Zlecamy wykonanie przewozu na trasie i w terminie wskazanym poniżej.",
-      conditions: "1. Przewoźnik odpowiada za ładunek od załadunku do rozładunku.\n2. Do faktury należy dołączyć potwierdzony dokument przewozowy.\n3. Postój i dodatkowe kursy wymagają wcześniejszej zgody zleceniodawcy.",
-      lines: [{ name: "Transport drewna / biomasy", unit: "kurs", vat: "23" }], payDays: 30 },
-    { id: "tpl_zlc_rebak", kind: "ZLC", name: "Zlecenie rąbania (zrębkowania)", title: "Zlecenie usługi rąbania",
-      intro: "Zlecamy wykonanie usługi rąbania drewna na zrębkę w miejscu i terminie wskazanym poniżej.",
-      conditions: "1. Rozliczenie według ilości MP zrębki potwierdzonej przez zleceniodawcę.\n2. Wykonawca zapewnia sprawny sprzęt i przestrzeganie przepisów BHP.",
+    { id: "tpl_zam_zrebka", kind: "ZAM", layout: "zamowienie", name: "Zamówienie zrębki", title: "Zamówienie dostawy zrębki", subject: "Zrębka drzewna",
+      measure: "Zrębka drzewna, pozostałość z przemysłu drzewnego/tartacznego.\nPomiar na podstawie dokumentacji z dostaw.", tolerance: "+/-10%",
+      conditions: NOTES_VAT + "\nSprzedający zobowiązuje się do zachowania należytej staranności w zakresie uniknięcia zanieczyszczeń mineralnych w dostarczonej zrębce.\nKupujący zastrzega sobie prawo do odmowy przyjęcia towaru niespełniającego ustalonych wymagań.\nPłatność za dostawę nastąpi po podpisaniu przez odbiorcę dokumentu potwierdzającego zgodność dostawy z wymaganiami ofertowymi.\nSprzedający dostarczy zrębkę własnym transportem.\nSprzedający dostarczy dokumentację pochodzenia biomasy (POS bądź deklarację o prowadzeniu tartaku).",
+      lines: [{ name: "Zrębka drzewna", unit: "MP", vat: "8", productId: "pr_zr_tow" }], payDays: 14 },
+    { id: "tpl_zam_drewno", kind: "ZAM", layout: "zamowienie", name: "Zamówienie drewna / biomasy", title: "Zamówienie dostawy drewna", subject: "Drewno opałowe",
+      measure: "Drewno opałowe; pomiar w m³ na podstawie dokumentu dostawy (WZ / kwit wywozowy) i odbioru w magazynie.", tolerance: "+/-10%",
+      conditions: NOTES_VAT + "\nDostawa wraz z dokumentem dostawy (WZ / kwit wywozowy) i informacją o pochodzeniu drewna.\nKupujący zastrzega sobie prawo do odmowy przyjęcia towaru niespełniającego ustalonych wymagań.",
+      lines: [{ name: "Drewno opałowe", unit: "m3", vat: "8", productId: "pr_drewno" }], payDays: 14 },
+    { id: "tpl_zlc_transport", kind: "ZLC", layout: "zlecenie", name: "Zlecenie transportowe", title: "Zlecenie transportu",
+      shortDesc: "Przewóz biomasy za pomocą auta typu wywrotka.", cargo: "Zrębka drzewna", payBasis: "wystawienia",
+      conditions: "", lines: [{ name: "Zabrze - Chorzów", unit: "fracht", vat: "23" }], payDays: 14 },
+    { id: "tpl_zlc_rebak", kind: "ZLC", layout: "zlecenie", name: "Zlecenie rąbania (zrębkowania)", title: "Zlecenie usługi rąbania",
+      shortDesc: "Rąbanie drewna na zrębkę rębakiem wykonawcy.", payBasis: "wystawienia",
+      conditions: "Rozliczenie według ilości mp zrębki potwierdzonej przez zleceniodawcę. Wykonawca zapewnia sprawny sprzęt i przestrzeganie przepisów BHP.",
       lines: [{ name: "Rąbanie drewna na zrębkę", unit: "MP", vat: "23" }], payDays: 14 },
-    { id: "tpl_zlc_lesna", kind: "ZLC", name: "Zlecenie usługi leśnej", title: "Zlecenie usługi leśnej",
-      intro: "Zlecamy wykonanie usług leśnych (pozyskanie / zrywka) w zakresie określonym poniżej.",
-      conditions: "1. Prace zgodnie z zezwoleniem właściciela / zarządcy lasu.\n2. Odbiór prac protokołem.",
+    { id: "tpl_zlc_lesna", kind: "ZLC", layout: "zlecenie", name: "Zlecenie usługi leśnej", title: "Zlecenie usługi leśnej",
+      shortDesc: "Pozyskanie / zrywka drewna w zakresie określonym poniżej.", payBasis: "wystawienia",
+      conditions: "Prace zgodnie z zezwoleniem właściciela / zarządcy lasu. Odbiór prac protokołem.",
       lines: [{ name: "Usługa leśna", unit: "m3", vat: "8" }], payDays: 30 }
   ];
   function templates(state) {
@@ -74,6 +81,11 @@
     return BUILTIN.map(t => Object.assign({ builtin: true }, t)).concat(own.map(t => Object.assign({ builtin: false }, t)));
   }
   const templateOf = (state, id) => templates(state).find(t => t.id === id) || null;
+  /** Papier firmowy: wartości domyślne z konfiguracji programu (config/app.config.json → letterhead) + zmiany administratora. */
+  function letterhead(state) {
+    const def = (root.RIW_CONFIG && root.RIW_CONFIG.letterhead) || {};
+    return Object.assign({}, def, (state && state.config && state.config.letterhead) || {});
+  }
 
   /* ------------------------------------------------------------------ */
   /* Kwota słownie (polski)                                              */
@@ -202,7 +214,11 @@
       else rec.whId = a.whId || "";
     }
     for (const [k, max] of [["title", 160], ["place", 160], ["deliveryPlace", 300], ["transport", 300], ["contact", 200], ["signer", 160], ["signerTitle", 160], ["reference", 160]]) if (a[k] !== undefined) rec[k] = str(a[k], max);
-    for (const k of ["intro", "conditions", "notes"]) if (a[k] !== undefined) rec[k] = txt(a[k], 4000);
+    for (const k of ["intro", "conditions", "notes", "measure", "shortDesc", "fullDesc"]) if (a[k] !== undefined) rec[k] = txt(a[k], 4000);
+    for (const [k, max] of [["subject", 200], ["tolerance", 40], ["cargo", 300], ["routeFrom", 300], ["routeTo", 300], ["loadingTerms", 300], ["partyContact", 200]]) if (a[k] !== undefined) rec[k] = str(a[k], max);
+    if (a.validTo !== undefined) { if (a.validTo && !isDate(a.validTo)) errs.validTo = "Podaj datę"; else rec.validTo = a.validTo || ""; }
+    if (a.payBasis !== undefined) { if (PAY_BASIS[a.payBasis] === undefined) errs.payBasis = "Wybierz sposób liczenia terminu"; else rec.payBasis = a.payBasis; }
+    if (a.layout !== undefined) { if (a.layout && !LAYOUTS[a.layout]) errs.layout = "Wybierz układ wydruku"; else rec.layout = a.layout || ""; }
     for (const k of ["deliveryFrom", "deliveryTo"]) if (a[k] !== undefined) { if (a[k] && !isDate(a[k])) errs[k] = "Podaj datę"; else rec[k] = a[k] || ""; }
     if (rec.deliveryFrom && rec.deliveryTo && rec.deliveryTo < rec.deliveryFrom) errs.deliveryTo = "Koniec terminu przed początkiem";
     if (a.payDays !== undefined) { const n = a.payDays === "" ? { ok: true, value: null } : NumParse.parse(a.payDays); if (!n.ok || (n.value !== null && (n.value < 0 || n.value > 365))) errs.payDays = "Termin płatności: 0–365 dni"; else rec.payDays = n.value === null ? null : Math.round(n.value); }
@@ -242,8 +258,11 @@
       if (rec.intro === undefined) rec.intro = tp ? tp.intro : "";
       if (rec.conditions === undefined) rec.conditions = tp ? tp.conditions : "";
       if (rec.payDays === undefined) rec.payDays = tp && tp.payDays != null ? tp.payDays : 14;
+      for (const k of ["subject", "measure", "tolerance", "shortDesc", "cargo", "payBasis"]) if (rec[k] === undefined && tp && tp[k]) rec[k] = tp[k];
+      if (!rec.layout) rec.layout = tp && tp.layout ? tp.layout : rec.kind === "ZLC" ? "zlecenie" : "zamowienie";
+      if (rec.payBasis === undefined) rec.payBasis = rec.kind === "ZLC" ? "wystawienia" : "";
       if (!rec.payMethod) rec.payMethod = "przelew";
-      const lh = (state.config && state.config.letterhead) || {};
+      const lh = letterhead(state);
       if (!rec.signer) rec.signer = lh.signer || user.name;
       if (!rec.signerTitle) rec.signerTitle = lh.signerTitle || "";
       if (!rec.contact) rec.contact = [user.name, user.email].filter(Boolean).join(", ");
@@ -342,7 +361,8 @@
       if (!o) return bad("Nie znaleziono dokumentu");
       if (o.whId && !canAccessWh(user, o.whId)) return deny("Brak dostępu do magazynu dokumentu");
       args = { kind: o.kind, templateId: o.templateId, whId: o.whId, partnerId: o.partnerId, party: o.party || undefined, lines: o.lines, title: o.title, intro: o.intro, conditions: o.conditions, notes: o.notes,
-        deliveryPlace: o.deliveryPlace, transport: o.transport, payDays: o.payDays, payMethod: o.payMethod, origin: { kind: "copy", id: o.id, no: o.no } };
+        deliveryPlace: o.deliveryPlace, transport: o.transport, payDays: o.payDays, payMethod: o.payMethod, layout: o.layout, subject: o.subject, measure: o.measure, tolerance: o.tolerance, validTo: o.validTo,
+        shortDesc: o.shortDesc, fullDesc: o.fullDesc, cargo: o.cargo, routeFrom: o.routeFrom, routeTo: o.routeTo, loadingTerms: o.loadingTerms, partyContact: o.partyContact, payBasis: o.payBasis, origin: { kind: "copy", id: o.id, no: o.no } };
     } else return bad("Nieznane źródło");
     if (!args.partnerId && !(args.party && args.party.name)) return { ok: true, draft: args, needsPartner: true };
     return save(state, Object.assign(args, { date: todayOf(ctx) }), ctx);
@@ -351,8 +371,8 @@
   /* ------------------------------------------------------------------ */
   /* Papier firmowy i szablony                                           */
   /* ------------------------------------------------------------------ */
-  const LH_FIELDS = ["company", "address", "city", "nip", "regon", "krs", "capital", "bank", "account", "phone", "email", "www", "footer", "signer", "signerTitle"];
-  const LOGO_MAX = 400 * 1024;
+  const LH_FIELDS = ["company", "address", "postcode", "city", "corrAddress", "court", "nip", "regon", "krs", "capital", "bank", "account", "phone", "email", "www", "footer", "signer", "signerTitle"];
+  const LOGO_MAX = 400 * 1024, BANNER_MAX = 800 * 1024;
   function saveLetterhead(state, a, ctx) {
     const user = ctx && ctx.user;
     if (!can(user, "settings.edit")) return deny("Papier firmowy ustawia administrator");
@@ -362,6 +382,12 @@
     if (lh.account && !/^[A-Z]{0,2}[\d ]{20,34}$/i.test(lh.account)) errs.account = "Numer rachunku: 26 cyfr (IBAN)";
     if (lh.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(lh.email)) errs.email = "Nieprawidłowy adres e-mail";
     if (a.color !== undefined) { if (a.color && !/^#[0-9a-f]{6}$/i.test(a.color)) errs.color = "Kolor w formacie #RRGGBB"; else lh.color = a.color || "#1f6f43"; }
+    if (a.banner !== undefined) {
+      if (a.banner === "" || a.banner === null) lh.banner = "";
+      else if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(a.banner))) errs.banner = "Nagłówek: plik PNG, JPG albo WEBP";
+      else if (String(a.banner).length * 0.75 > BANNER_MAX) errs.banner = P("Nagłówek jest za duży (najwięcej {n} kB)", { n: BANNER_MAX / 1024 });
+      else lh.banner = String(a.banner);
+    }
     if (a.logo !== undefined) {
       if (a.logo === "" || a.logo === null) lh.logo = "";
       else if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(a.logo))) errs.logo = "Logo: plik PNG, JPG albo WEBP";
@@ -371,7 +397,7 @@
     if (Object.keys(errs).length) return bad("Popraw zaznaczone pola", { errors: errs });
     state.config = Object.assign({}, state.config, { letterhead: lh });
     state.rev += 1;
-    const show = o => { const c = Object.assign({}, o); if (c.logo) c.logo = "(logo)"; return c; };
+    const show = o => { const c = Object.assign({}, o); if (c.logo) c.logo = "(logo)"; if (c.banner) c.banner = "(nagłówek)"; return c; };
     R.audit(state, ctx, { entity: "settings", entityId: "letterhead", opNo: "Papier firmowy", event: "settings", action: "Papier firmowy — zmiana danych", before: show(before), after: show(lh), source: (ctx && ctx.source) || "Zamówienia i zlecenia" });
     return { ok: true, letterhead: lh };
   }
@@ -394,6 +420,10 @@
     t.name = str(a.name, 120); if (!t.name) errs.name = "Podaj nazwę szablonu";
     t.title = str(a.title, 160) || KINDS[t.kind];
     t.intro = txt(a.intro, 2000); t.conditions = txt(a.conditions, 4000);
+    t.layout = LAYOUTS[a.layout] ? a.layout : t.kind === "ZLC" ? "zlecenie" : "zamowienie";
+    for (const k of ["subject", "tolerance", "cargo"]) t[k] = str(a[k], 200);
+    for (const k of ["measure", "shortDesc"]) t[k] = txt(a[k], 1000);
+    t.payBasis = PAY_BASIS[a.payBasis] !== undefined ? a.payBasis : "";
     const n = a.payDays === "" || a.payDays == null ? { ok: true, value: 14 } : NumParse.parse(a.payDays);
     if (!n.ok || n.value < 0 || n.value > 365) errs.payDays = "Termin płatności: 0–365 dni"; else t.payDays = Math.round(n.value);
     t.lines = (Array.isArray(a.lines) ? a.lines : []).map(l => ({ name: str(l.name, 200), unit: str(l.unit, 12) || "szt.", vat: VAT[l.vat] ? String(l.vat) : "23", productId: l.productId && byId(state.products, l.productId) ? l.productId : "" })).filter(l => l.name).slice(0, 20);
@@ -412,15 +442,17 @@
     if (state.orders.length) return;
     const ts = today + "T08:00:00.000Z", by = "Anna Górska";
     const mk = (n, kind, over) => Object.assign({ id: "or_demo" + n, no: `${kind}/${String(n).padStart(3, "0")}/${today.slice(5, 7)}/${today.slice(0, 4)}`, kind, date: today, whId: "wh_zab", status: "ISSUED", version: 1, opIds: [], payDays: 14, payMethod: "przelew",
-      signer: by, contact: by, place: "Zabrze", createdAt: ts, createdBy: by, updatedAt: ts, updatedBy: by, history: [{ at: ts, by, action: "utworzenie", status: "ISSUED" }], demo: true, notes: "PRZYKŁAD — dokument demonstracyjny" }, over);
-    const z = mk(1, "ZAM", { templateId: "tpl_zam_drewno", title: "Zamówienie dostawy drewna", partnerId: "pa_ndl_rr", intro: BUILTIN[0].intro, conditions: BUILTIN[0].conditions, deliveryFrom: today, deliveryTo: Dates.addDays(today, 14),
-      deliveryPlace: "RiC Zabrze", lines: [{ name: "Drewno opałowe sosnowe", productId: "pr_drewno", qty: 120, unit: "m3", price: 230, vat: "8", note: "" }] });
-    const l = mk(2, "ZLC", { templateId: "tpl_zlc_transport", title: "Zlecenie transportu", partnerId: "pa_drwal", status: "SENT", sentAt: ts, intro: BUILTIN[2].intro, conditions: BUILTIN[2].conditions, payDays: 30,
-      deliveryPlace: "Leśnictwo Stanica → RiC Zabrze", transport: "ciągnik z naczepą, 3 kursy", lines: [{ name: "Transport drewna — 45 km", productId: "", qty: 3, unit: "kurs", price: 450, vat: "23", note: "" }] });
+      signer: by, contact: by, place: "Katowice", createdAt: ts, createdBy: by, updatedAt: ts, updatedBy: by, history: [{ at: ts, by, action: "utworzenie", status: "ISSUED" }], demo: true, notes: "" }, over);
+    const tz = BUILTIN[0], tl = BUILTIN[2];
+    const z = mk(1, "ZAM", { templateId: tz.id, layout: "zamowienie", title: tz.title, subject: tz.subject, partnerId: "pa_tartak", measure: tz.measure, tolerance: tz.tolerance, conditions: tz.conditions,
+      validTo: Dates.addDays(today, 25), deliveryPlace: "RiC Zabrze", contact: "Anna Górska, 600 000 000", lines: [{ name: "Zrębka drzewna", productId: "pr_zr_tow", qty: 500, unit: "MP", price: 85, vat: "8", note: "" }] });
+    const l = mk(2, "ZLC", { templateId: tl.id, layout: "zlecenie", title: tl.title, partnerId: "pa_drwal", status: "SENT", sentAt: ts, shortDesc: "Przewóz zrębki drzewnej za pomocą auta typu wywrotka.", payBasis: "wystawienia", payDays: 14,
+      fullDesc: "Transport zrębki drzewnej za pomocą auta typu wywrotka.", cargo: "Zrębka drzewna", routeFrom: "RiC Zabrze", routeTo: "Elektrociepłownia (odbiorca)", loadingTerms: "Grudzień 2026",
+      contact: "Anna Górska, 600 000 000", partyContact: "+48 500 000 000", lines: [{ name: "Zabrze - Chorzów", productId: "", qty: 1, unit: "fracht", price: 900, vat: "23", note: "" }] });
     for (const o of [z, l]) { const t = totals(o); o.net = t.net; o.gross = t.gross; state.orders.push(o); }
   }
 
-  const Orders = { KINDS, TITLES, STATUS, FLOW, EDITABLE, VAT, UNITS, PAY, BUILTIN, P, templates, templateOf, amountWords, words, totals, realization, party, opQty, nextNo,
+  const Orders = { KINDS, TITLES, STATUS, FLOW, EDITABLE, VAT, UNITS, PAY, PAY_DOC, PAY_BASIS, LAYOUTS, BUILTIN, unitLabel, layoutOf, letterhead, P, templates, templateOf, amountWords, words, totals, realization, party, opQty, nextNo,
     save, setStatus, link, draftFrom, saveLetterhead, saveTemplate, sample };
   R.Orders = Orders;
   if (typeof module !== "undefined" && module.exports) module.exports = Orders;

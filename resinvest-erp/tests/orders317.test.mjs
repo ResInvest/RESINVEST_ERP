@@ -160,3 +160,20 @@ test("uprawnienia i izolacja magazynów", () => {
   assert.equal(v.orders.filter(o => o.whId === "wh_zab").length, 0);
   assert.ok(s.orders.length >= 2 && s.orders.every(o => o.demo));
 });
+
+test("układy wydruku i pola wzorów firmy; papier firmowy domyślny z konfiguracji", () => {
+  let s = base();
+  const a = must(s, "u_kier", "order.save", order({ templateId: "tpl_zam_zrebka", validTo: "2026-12-31", tolerance: "+/-10%", lines: [{ name: "Zrębka drzewna", qty: "500", unit: "MP", price: "85", vat: "8" }] }));
+  const o = a.res.order;
+  assert.equal(o.layout, "zamowienie"); assert.equal(o.subject, "Zrębka drzewna"); assert.match(o.measure, /Pomiar na podstawie dokumentacji/); assert.equal(o.tolerance, "+/-10%");
+  assert.equal(O.unitLabel("MP"), "mp"); assert.equal(O.layoutOf({ kind: "ZLC" }), "zlecenie");
+  const z = must(s, "u_kier", "order.save", order({ kind: "ZLC", templateId: "tpl_zlc_transport", shortDesc: "Przewóz PKS", cargo: "PKS", routeFrom: "Zabrze", routeTo: "Chorzów", loadingTerms: "Listopad 2026", partyContact: "+48 500 000 000", lines: [{ name: "Zabrze - Chorzów", qty: "1", unit: "fracht", price: "900", vat: "23" }] })).res.order;
+  assert.equal(z.layout, "zlecenie"); assert.equal(z.payBasis, "wystawienia"); assert.equal(z.cargo, "PKS");
+  assert.equal(run(s, "u_kier", "order.save", order({ layout: "zly" })).res.ok, false);
+  const L = O.letterhead(s);
+  assert.equal(L.company, "ResInvest Commodities PL S.A."); assert.equal(L.nip, "2060002073"); assert.match(L.court, /Sąd Rejonowy Katowice/);
+  const b = must(s, "u_admin", "letterhead.save", { company: "Firma X", banner: "data:image/jpeg;base64,/9j/AAAA" }).s;
+  assert.equal(O.letterhead(b).company, "Firma X"); assert.equal(O.letterhead(b).corrAddress, L.corrAddress, "pozostałe dane z wartości domyślnych");
+  assert.equal(run(s, "u_admin", "letterhead.save", { banner: "data:image/svg+xml;base64,PHN2Zz4=" }).res.ok, false);
+  assert.equal(b.audit.slice(-1)[0].after.banner, "(nagłówek)");
+});

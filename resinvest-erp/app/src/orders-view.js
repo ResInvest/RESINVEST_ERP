@@ -28,66 +28,192 @@
   const cur = () => (ST().config && ST().config.currency) || "zł";
   const dpl = d => d ? Dates.pl(d) : "";
   const dtpl = ts => ts ? `${Dates.pl(String(ts).slice(0, 10))} ${String(ts).slice(11, 16)}` : "";
-  const lh = () => (ST().config && ST().config.letterhead) || {};
+  const lh = () => O.letterhead(ST());
   const errText = res => [res.error, res.errors ? Object.values(res.errors).join("; ") : ""].filter(Boolean).join(" — ");
   const badge = o => `<span class="badge or-st-${esc(o.status)}">${esc(O.STATUS[o.status] || o.status)}</span>`;
   const partnerOpts = kind => [["", "— wybierz z kartoteki —"]].concat((ST().partners || []).filter(p => p.active !== false && (kind === "ZLC" || p.role !== "buyer")).map(p => [p.id, p.name + (p.city ? `, ${p.city}` : "")])).concat([["__new", "+ Nowy kontrahent (wpisz dane)"]]);
 
   /* ------------------------------------------------------------------ */
-  /* Dokument na papierze firmowym (HTML do druku A4)                    */
+  /* Papier firmowy: nagłówek (baner na pełną szerokość albo logo) i stopka z danymi spółki — na każdej stronie A4 */
   /* ------------------------------------------------------------------ */
-  const DOC_CSS = `@page{size:A4;margin:14mm 14mm 16mm}*{box-sizing:border-box}body{margin:0;font:10.5pt/1.4 "Segoe UI",Arial,sans-serif;color:#1d2420}
-    .lh{display:flex;gap:16px;align-items:center;border-bottom:3px solid var(--c);padding-bottom:8px}.lh img{max-height:64px;max-width:200px;object-fit:contain}
-    .lh .co{flex:1}.lh .co b{font-size:14pt;color:var(--c)}.lh .co div{font-size:8.5pt;color:#444}.lh .ct{text-align:right;font-size:8.5pt;color:#444}
-    .meta{display:flex;justify-content:space-between;margin:14px 0 4px;font-size:9.5pt}h1{font-size:15pt;margin:10px 0 2px;letter-spacing:.04em}h1 small{font-size:10pt;font-weight:600;color:#555;display:block;letter-spacing:0}
-    .parties{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:10px 0}.box{border:1px solid #bbb;border-radius:4px;padding:8px 10px;min-height:70px}.box h3{margin:0 0 4px;font-size:8.5pt;text-transform:uppercase;color:var(--c);letter-spacing:.06em}
-    table{width:100%;border-collapse:collapse;margin:8px 0;font-size:9.5pt}th,td{border:1px solid #bbb;padding:4px 6px;vertical-align:top}th{background:#f1f4f2;font-size:8.5pt;text-align:left}td.r,th.r{text-align:right}tr.blank td{height:26px}
-    .tot{width:62%;margin-left:auto}.tot th,.tot td{white-space:nowrap}.tot tr.sum td{border-top:2px solid #333;font-weight:700;background:#f7f9f8}.words{font-size:9.5pt;margin:2px 0 10px}
-    .terms{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;font-size:9.5pt;margin:8px 0}.terms span{color:#555}.cond{white-space:pre-wrap;font-size:9pt;border-top:1px solid #ddd;padding-top:6px;margin-top:6px}
-    .line{display:inline-block;min-width:160px;border-bottom:1px dotted #777;height:15px;vertical-align:bottom}
-    .sig{display:flex;justify-content:space-between;margin-top:42px;font-size:9pt}.sig div{width:42%;text-align:center;border-top:1px solid #333;padding-top:4px}
-    .foot{position:fixed;bottom:0;left:0;right:0;border-top:1px solid var(--c);font-size:7.5pt;color:#555;padding-top:3px;text-align:center;white-space:pre-wrap}
-    .wm{color:#b45309;font-weight:700;font-size:9pt}.paper{min-height:240mm}@media screen{body{background:#e9ece9}.sheet{background:#fff;width:210mm;min-height:297mm;margin:12px auto;padding:14mm;box-shadow:0 2px 12px #0003;position:relative}.foot{position:absolute;left:14mm;right:14mm;bottom:10mm}}`;
+  const DOC_CSS = `@page{size:A4;margin:0}*{box-sizing:border-box}html,body{margin:0;padding:0}
+    body{font:10pt/1.38 Arial,"Helvetica Neue",Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .hd{position:fixed;top:0;left:0;right:0;height:var(--hh);overflow:hidden}.hd img.banner{width:100%;height:100%;object-fit:cover;object-position:left top;display:block}
+    .hd .lg{display:flex;align-items:center;gap:14px;height:100%;padding:8mm 28mm 0}.hd .lg img{max-height:18mm;max-width:70mm;object-fit:contain}.hd .lg b{font-size:15pt;color:var(--c)}
+    .ft{position:fixed;bottom:0;left:0;right:0;height:var(--fh);padding:0 28mm 8mm;display:flex;align-items:flex-end;gap:8mm;font-size:6.7pt;line-height:1.32;color:#333}
+    .ft .l{flex:1}.ft .l b{color:#111}.ft .r{text-align:right;white-space:nowrap;font-size:7pt}.ft .r b{color:#111;text-decoration:underline}
+    table.pg{width:100%;border-collapse:collapse}table.pg>thead>tr>td{height:var(--top);padding:0}table.pg>tfoot>tr>td{height:var(--bot);padding:0}table.pg>tbody>tr>td{padding:0 28mm;vertical-align:top}
+    .wmk{position:fixed;top:42%;left:0;right:0;text-align:center;font:700 96pt/1 Arial,sans-serif;color:rgba(200,30,30,.11);transform:rotate(-38deg);pointer-events:none;letter-spacing:.06em}
+    .date-r{text-align:right;margin:0 0 4mm;font-size:9pt}h1.ti{text-align:center;font-size:13pt;margin:0 0 4mm;letter-spacing:.01em}h1.ti small{display:block;font-size:8.5pt;font-weight:400;color:#666;margin-top:1mm}
+    table.kv{width:100%;border-collapse:collapse;font-size:8.2pt;line-height:1.32}table.kv th,table.kv td{border:1px solid #9aa0a0;padding:1.5mm 2.4mm;vertical-align:top;text-align:left}table.kv th{width:36%;font-weight:700}
+    table.kv ul{margin:0;padding-left:4.2mm}table.kv li{margin:0 0 .3mm}table.in{width:100%;border-collapse:collapse;margin-top:1mm}table.in th,table.in td{border:1px solid #ccc;padding:1mm 1.6mm;font-size:8.5pt}table.in th{width:auto;font-weight:700;background:#f4f5f5}
+    .r{text-align:right}.sig2{display:flex;justify-content:space-between;margin-top:9mm;font-size:8pt;break-inside:avoid}.sig2 div{width:40%;text-align:center}.sig2 span{display:block;border-bottom:1px dotted #555;height:6mm;margin-bottom:1.2mm}
+    table.zl{width:100%;border-collapse:collapse;font:10.5pt/1.32 "Times New Roman",Times,serif}table.zl td{border:1px solid #333;padding:1.6mm 2mm;vertical-align:top}table.zl td.half{width:50%}
+    table.zl b.h{display:block}table.zl ol{margin:2mm 0 2mm 6mm;padding-left:3mm;font-weight:700}table.zl .sigc{height:44mm;position:relative}table.zl .sigc .sl{position:absolute;left:8%;right:8%;bottom:4mm;text-align:center}table.zl .sigc .sl span{display:block;border-bottom:1px dotted #333;height:5mm;margin-bottom:1mm}
+    .cap{text-align:center;font-size:8.5pt;font-weight:700;margin-top:4mm}.muted{color:#666}.line{display:inline-block;min-width:45mm;border-bottom:1px dotted #777;height:4.2mm;vertical-align:bottom}.pre{white-space:pre-wrap}
+    table.it{width:100%;border-collapse:collapse;margin:3mm 0;font-size:9pt}table.it th,table.it td{border:1px solid #9aa0a0;padding:1.4mm 2mm;vertical-align:top}table.it th{background:#f4f5f5;text-align:left;font-size:8.5pt}table.it tr.blank td{height:7mm}
+    .demo{color:#b45309;font-weight:700;font-size:8.5pt}
+    @media screen{body{background:#dfe3e1}.sheet{width:210mm;min-height:297mm;margin:10px auto;background:#fff;position:relative;box-shadow:0 2px 14px #0003}.hd,.ft,.wmk{position:absolute}}`;
   function header(L) {
-    const co = [L.address, L.city].filter(Boolean).join(", "), ids = [L.nip && `NIP ${L.nip}`, L.regon && `REGON ${L.regon}`, L.krs && `KRS ${L.krs}`].filter(Boolean).join(" · ");
-    return `<div class="lh">${L.logo ? `<img src="${esc(L.logo)}" alt="">` : ""}<div class="co"><b>${esc(L.company || "Uzupełnij papier firmowy (Zamówienia → Papier firmowy)")}</b><div>${esc(co)}</div><div>${esc(ids)}</div></div>
-      <div class="ct">${[L.phone && `tel. ${L.phone}`, L.email, L.www].filter(Boolean).map(esc).join("<br>")}</div></div>`;
+    if (L.banner) return `<div class="hd"><img class="banner" src="${esc(L.banner)}" alt=""></div>`;
+    return `<div class="hd"><div class="lg">${L.logo ? `<img src="${esc(L.logo)}" alt="">` : ""}<b>${esc(L.company || "Uzupełnij papier firmowy")}</b></div></div>`;
   }
   function footer(L) {
-    const t1 = [L.bank && L.account ? `${L.bank}: ${L.account}` : L.account, L.capital && `Kapitał zakładowy: ${L.capital}`].filter(Boolean).join(" · ");
-    return `<div class="foot">${esc([L.footer, t1].filter(Boolean).join("\n"))}</div>`;
+    const seat = [L.address, [L.postcode, L.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    const reg = [L.nip && `NIP: ${L.nip}`, L.regon && `REGON: ${L.regon}`, L.krs && `KRS: ${L.krs}${L.court ? " - " + L.court : ""}`].filter(Boolean).join(", ");
+    const bank = [L.bank, L.account].filter(Boolean).join(": ");
+    return `<div class="ft"><div class="l"><b>${esc([L.company, seat && "siedziba: " + seat].filter(Boolean).join(", "))}</b>${L.corrAddress ? `<br>Adres do korespondencji: ${esc(L.corrAddress)}` : ""}${reg ? `<br>${esc(reg)}` : ""}${L.capital ? `<br>Wysokość kapitału zakładowego ${esc(L.capital)}` : ""}${bank ? `<br>${esc(bank)}` : ""}${L.footer ? `<br>${esc(L.footer)}` : ""}</div>
+      <div class="r">${[L.phone && `tel. ${esc(L.phone)}`, L.email && esc(L.email)].filter(Boolean).join("<br>")}${L.www ? `<br><b>${esc(L.www)}</b>` : ""}</div></div>`;
   }
-  const page = (L, body, title) => `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>:root{--c:${/^#[0-9a-f]{6}$/i.test(L.color || "") ? L.color : "#1f6f43"}}${DOC_CSS}<\/style></head><body><div class="sheet">${header(L)}<div class="paper">${body}</div>${footer(L)}</div></body></html>`;
-  const blk = (lab, v) => v ? `<div><span>${esc(lab)}:</span> ${esc(v)}</div>` : "";
+  /** Strona A4: nagłówek i stopka powtarzane na każdej stronie wydruku (odstępy jak w szablonie Word firmy). */
+  function page(L, body, title, draft) {
+    const color = /^#[0-9a-f]{6}$/i.test(L.color || "") ? L.color : "#0A1A21";
+    const hh = L.banner ? "27.8mm" : "30mm";
+    return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>:root{--c:${color};--hh:${hh};--fh:34mm;--top:40mm;--bot:29mm}${DOC_CSS}<\/style></head><body><div class="sheet">${header(L)}${footer(L)}${draft ? `<div class="wmk">PROJEKT</div>` : ""}
+      <table class="pg"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table></div></body></html>`;
+  }
+  const L2 = `<span class="line"></span>`;
+  const nl = s => esc(s || "").replace(/\n/g, "<br>");
+  const bullets = (...texts) => { const items = texts.filter(Boolean).join("\n").split(/\n+/).map(x => x.replace(/^\s*(?:[-•*]|\d+[.)])\s*/, "").trim()).filter(Boolean); return items.length ? `<ul>${items.map(x => `<li>${esc(x)}</li>`).join("")}</ul>` : ""; };
+  const usLines = L => [L.company, L.address, [L.postcode, L.city].filter(Boolean).join(" "), L.nip && `NIP: ${L.nip}`].filter(Boolean);
+  const themLines = p => [p.name, p.address, p.city, p.nip && `NIP: ${p.nip}`].filter(Boolean);
+  const payText = o => `${o.payDays != null ? `${o.payDays} dni` : ""}${o.payBasis && O.PAY_BASIS[o.payBasis] ? " " + O.PAY_BASIS[o.payBasis] : ""}`.trim();
+  const placeDate = (L, o) => `${esc((o && o.place) || L.city || "")}, dnia ${o ? esc(dpl(o.date)) : L2}`;
+
+  /** Zamówienie — tabela „pole — wartość” (wzór firmy). */
+  function bodyZamowienie(o, L, S) {
+    const tot = O.totals(o), party = O.party(S, o), wh = o.whId ? R.byId(S.warehouses, o.whId) : null, one = tot.lines.length === 1 ? tot.lines[0] : null;
+    const rows = [["Przedmiot zamówienia", esc(o.subject || tot.lines.map(l => l.name).join(", "))],
+      ["Zamawiający", usLines(L).map(esc).join("<br>")], ["Sprzedający", themLines(party).map(esc).join("<br>")]];
+    if (o.validTo || o.deliveryTo) rows.push(["Czas obowiązywania zamówienia", esc(o.validTo ? `Do ${dpl(o.validTo)}` : [dpl(o.deliveryFrom), dpl(o.deliveryTo)].filter(Boolean).join(" – "))]);
+    rows.push(["Miejsce i warunki odbioru towaru", nl(o.deliveryPlace || (wh ? wh.name : ""))]);
+    if (one) {
+      rows.push(["Ilość", esc(`${fq(one.qty)}${o.tolerance ? ` (${o.tolerance})` : ""}`)], ["Jednostka", esc(O.unitLabel(one.unit))]);
+      if (o.measure) rows.push(["Surowiec i pomiar", nl(o.measure)]);
+      rows.push(["Termin płatności", esc(payText(o))], [`Cena (PLN)/${esc(O.unitLabel(one.unit))} netto`, esc(`${money(one.price)} PLN/${O.unitLabel(one.unit)}`)]);
+    } else {
+      if (o.measure) rows.push(["Surowiec i pomiar", nl(o.measure)]);
+      rows.push(["Pozycje", `<table class="in"><thead><tr><th>Towar</th><th class="r">Ilość</th><th>J.m.</th><th class="r">Cena netto</th><th class="r">Wartość netto</th></tr></thead><tbody>${tot.lines.map(l => `<tr><td>${esc(l.name)}</td><td class="r">${esc(fq(l.qty))}</td><td>${esc(O.unitLabel(l.unit))}</td><td class="r">${money(l.price)}</td><td class="r">${money(l.net)}</td></tr>`).join("")}</tbody></table>${o.tolerance ? `<div>Tolerancja ilości: ${esc(o.tolerance)}</div>` : ""}`],
+        ["Termin płatności", esc(payText(o))]);
+    }
+    rows.push(["Szacunkowa wartość netto", esc(`${money(tot.net)} zł${one ? " (wg ilości bazowej)" : ""}`)]);
+    if (o.deliveryFrom && o.validTo) rows.push(["Termin dostaw", esc([dpl(o.deliveryFrom), dpl(o.deliveryTo)].filter(Boolean).join(" – "))]);
+    if (o.transport) rows.push(["Transport", esc(o.transport)]);
+    rows.push(["Metoda płatności", esc(O.PAY_DOC[o.payMethod] || O.PAY_DOC.przelew)], ["Osoba prowadząca", esc(o.contact || "")]);
+    if (o.reference) rows.push(["Dotyczy", esc(o.reference)]);
+    const uw = bullets(o.conditions, o.notes); if (uw) rows.push(["Uwagi", uw]);
+    const draft = o.status === "DRAFT";
+    return `<div class="date-r">${o.demo ? `<span class="demo" style="float:left">PRZYKŁAD — DOKUMENT DEMONSTRACYJNY</span>` : draft ? `<span class="muted" style="float:left">projekt nr ${esc(o.no)}</span>` : ""}${placeDate(L, o)}</div>
+      <h1 class="ti">${draft ? "ZAMÓWIENIE — PROJEKT" : `ZAMÓWIENIE nr ${esc(o.no)}`}${!draft && o.version > 1 ? `<small>wersja ${o.version}</small>` : ""}</h1>
+      <table class="kv"><tbody>${rows.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join("")}</tbody></table>
+      <div class="sig2"><div><span></span>Sprzedający</div><div><span></span>Zamawiający${o.signer ? `<br><small>${esc([o.signer, o.signerTitle].filter(Boolean).join(", "))}</small>` : ""}</div></div>`;
+  }
+  /** Zlecenie — sekcje w ramkach (wzór firmy). */
+  function bodyZlecenie(o, L, S) {
+    const party = O.party(S, o), tot = O.totals(o);
+    const us = [`<b>Firma: ${esc(L.company || "")}</b>`, esc(L.address || ""), esc([L.postcode, L.city].filter(Boolean).join(" ")), L.nip ? `NIP: ${esc(L.nip)}` : ""].filter(Boolean).join("<br>");
+    const them = [`<b>Firma: ${esc(party.name)}</b>`, esc([party.address, party.city].filter(Boolean).join(", ")), party.nip ? `NIP - ${esc(party.nip)}` : ""].filter(Boolean).join("<br>");
+    const price = tot.lines.map(l => `<li>${esc(l.name)}: ${esc(String(l.price).replace(".", ","))}zł/${esc(O.unitLabel(l.unit))}${l.qty !== 1 ? ` × ${esc(fq(l.qty))}` : ""};</li>`).join("");
+    const det = [o.fullDesc ? `Dokładny opis usługi: ${nl(o.fullDesc)}` : "", o.cargo ? `Rodzaj przewożonego towaru: ${esc(o.cargo)}` : "", o.routeFrom ? `Punkt wyjściowy: ${esc(o.routeFrom)};` : "", o.routeTo ? `Punkt wejściowy: ${esc(o.routeTo)};` : ""].filter(Boolean).join("<br>");
+    const draft = o.status === "DRAFT";
+    return `${o.demo ? `<div class="demo" style="margin-bottom:2mm">PRZYKŁAD — DOKUMENT DEMONSTRACYJNY</div>` : ""}<table class="zl"><tbody>
+      <tr><td class="half"><b class="h">Zleceniobiorca:</b>${them}</td><td class="half"><b class="h">Zleceniodawca:</b>${us}</td></tr>
+      <tr><td colspan="2"><b class="h">Krótki opis usługi:</b>${nl(o.shortDesc || o.title || "")}</td></tr>
+      <tr><td colspan="2"><b class="h">Cena netto:</b><ol>${price}</ol><b>Płatność: ${esc(payText(o))}</b></td></tr>
+      <tr><td colspan="2">${det}${det ? "<br><br>" : ""}${o.loadingTerms ? `Terminy załadunku:<br>${esc(o.loadingTerms)}<br><br>` : o.deliveryFrom ? `Termin wykonania:<br>${esc([dpl(o.deliveryFrom), dpl(o.deliveryTo)].filter(Boolean).join(" – "))}<br><br>` : ""}
+        ${o.conditions ? `Warunki: <span class="pre">${esc(o.conditions)}</span><br><br>` : ""}${o.notes ? `Uwagi: <span class="pre">${esc(o.notes)}</span><br><br>` : ""}
+        Po stronie Zleceniodawcy sprawę prowadzi:<br>${esc(o.contact || "")}<br>Po stronie Zleceniobiorcy:<br>${esc(o.partyContact || "")}</td></tr>
+      <tr><td class="half sigc">${placeDate(L, o).replace(", dnia", ", dnia:")}<div class="sl"><span></span>Zleceniobiorca:</div></td><td class="half sigc">${placeDate(L, o)}<div class="sl"><span></span>Zleceniodawca:</div></td></tr>
+      </tbody></table><div class="cap">${draft ? "Zlecenie — projekt" : "Zlecenie"} nr ${esc(o.no)}${o.version > 1 ? ` (wersja ${o.version})` : ""}</div>`;
+  }
+  /** Tabela pozycji z VAT (układ uniwersalny). */
+  function bodyTabela(o, L, S) {
+    const tot = O.totals(o), party = O.party(S, o), wh = o.whId ? R.byId(S.warehouses, o.whId) : null, kind = o.kind;
+    const terms = [["Termin", [dpl(o.deliveryFrom), o.deliveryTo !== o.deliveryFrom && dpl(o.deliveryTo)].filter(Boolean).join(" – ")], [kind === "ZAM" ? "Miejsce dostawy" : "Miejsce wykonania", o.deliveryPlace || (wh ? wh.name : "")],
+      ["Transport", o.transport], ["Płatność", `${O.PAY_DOC[o.payMethod] || O.PAY_DOC.przelew}, ${payText(o)}`], ["Osoba prowadząca", o.contact]].filter(x => x[1]);
+    return `<div class="date-r">${placeDate(L, o)}</div><h1 class="ti">${esc(O.TITLES[kind])}${o.status === "DRAFT" ? " — PROJEKT" : ""} nr ${esc(o.no)}<small>${esc(o.title || "")}</small></h1>
+      <table class="kv"><tbody><tr><th>${kind === "ZAM" ? "Zamawiający" : "Zleceniodawca"}</th><td>${usLines(L).map(esc).join("<br>")}</td></tr><tr><th>${kind === "ZAM" ? "Sprzedający" : "Wykonawca"}</th><td>${themLines(party).map(esc).join("<br>")}</td></tr></tbody></table>
+      ${o.intro ? `<p>${esc(o.intro)}</p>` : ""}
+      <table class="it"><thead><tr><th>Lp.</th><th>Nazwa towaru / usługi</th><th class="r">Ilość</th><th>J.m.</th><th class="r">Cena netto</th><th class="r">VAT</th><th class="r">Wartość netto</th></tr></thead><tbody>
+      ${tot.lines.map((l, i) => `<tr><td>${i + 1}</td><td>${esc(l.name)}</td><td class="r">${esc(fq(l.qty))}</td><td>${esc(O.unitLabel(l.unit))}</td><td class="r">${money(l.price)}</td><td class="r">${esc(O.VAT[l.vat])}</td><td class="r">${money(l.net)}</td></tr>`).join("")}
+      ${tot.rates.map(r => `<tr><td colspan="6" class="r">Stawka ${esc(r.label)}: netto ${money(r.net)} · VAT ${money(r.vat)}</td><td class="r">${money(r.gross)}</td></tr>`).join("")}
+      <tr><th colspan="6" class="r">Razem brutto ${esc(cur())}</th><th class="r">${money(tot.gross)}</th></tr></tbody></table>
+      <div>Słownie brutto: ${esc(O.amountWords(tot.gross, cur()))}</div>
+      <table class="kv" style="margin-top:3mm"><tbody>${terms.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join("")}${bullets(o.conditions, o.notes) ? `<tr><th>Uwagi</th><td>${bullets(o.conditions, o.notes)}</td></tr>` : ""}</tbody></table>
+      <div class="sig2"><div><span></span>${kind === "ZAM" ? "Sprzedający" : "Wykonawca"}</div><div><span></span>${kind === "ZAM" ? "Zamawiający" : "Zleceniodawca"}</div></div>`;
+  }
+  /** Pusty formularz do wypełnienia ręcznie (układ jak dokument wypełniony). */
+  function bodyBlank(kind, L) {
+    if (kind === "ZLC") return `<table class="zl"><tbody>
+      <tr><td class="half"><b class="h">Zleceniobiorca:</b>Firma: ${L2}<br>${L2}<br>NIP - ${L2}</td><td class="half"><b class="h">Zleceniodawca:</b><b>Firma: ${esc(L.company || "")}</b><br>${esc(L.address || "")}<br>${esc([L.postcode, L.city].filter(Boolean).join(" "))}<br>NIP: ${esc(L.nip || "")}</td></tr>
+      <tr><td colspan="2" style="height:22mm"><b class="h">Krótki opis usługi:</b></td></tr><tr><td colspan="2" style="height:34mm"><b class="h">Cena netto:</b><ol><li>${L2}</li><li>${L2}</li></ol><b>Płatność: ${L2}</b></td></tr>
+      <tr><td colspan="2" style="height:62mm">Dokładny opis usługi:<br><br>Rodzaj przewożonego towaru: ${L2}<br>Punkt wyjściowy: ${L2}<br>Punkt wejściowy: ${L2}<br><br>Terminy załadunku: ${L2}<br><br>Po stronie Zleceniodawcy sprawę prowadzi: ${L2}<br>Po stronie Zleceniobiorcy: ${L2}</td></tr>
+      <tr><td class="half sigc">${esc(L.city || "")}, dnia: ${L2}<div class="sl"><span></span>Zleceniobiorca:</div></td><td class="half sigc">${esc(L.city || "")}, dnia ${L2}<div class="sl"><span></span>Zleceniodawca:</div></td></tr></tbody></table><div class="cap">Zlecenie nr ${L2}</div>`;
+    const rows = ["Przedmiot zamówienia", "Zamawiający", "Sprzedający", "Czas obowiązywania zamówienia", "Miejsce i warunki odbioru towaru", "Ilość", "Jednostka", "Surowiec i pomiar", "Termin płatności", "Cena (PLN)/jedn. netto", "Szacunkowa wartość netto", "Metoda płatności", "Osoba prowadząca", "Uwagi"];
+    return `<div class="date-r">${esc(L.city || "")}, dnia ${L2}</div><h1 class="ti">ZAMÓWIENIE nr ${L2}</h1><table class="kv"><tbody>${rows.map(k => `<tr><th>${esc(k)}</th><td style="height:${k === "Uwagi" ? 34 : k === "Zamawiający" || k === "Sprzedający" ? 14 : 8}mm">${k === "Zamawiający" ? usLines(L).map(esc).join("<br>") : ""}</td></tr>`).join("")}</tbody></table>
+      <div class="sig2"><div><span></span>Sprzedający</div><div><span></span>Zamawiający</div></div>`;
+  }
   /** Dokument wypełniony albo pusty formularz (blank: rodzaj ZAM / ZLC). */
   function docHtml(o, blankKind) {
-    const L = lh(), S = ST(), kind = o ? o.kind : blankKind, tot = o ? O.totals(o) : null, party = o ? O.party(S, o) : {};
-    const wh = o && o.whId ? R.byId(S.warehouses, o.whId) : null;
-    const us = [L.company, [L.address, L.city].filter(Boolean).join(", "), L.nip && `NIP ${L.nip}`].filter(Boolean);
-    const them = o ? [party.name, [party.address, party.city].filter(Boolean).join(", "), party.nip && `NIP ${party.nip}`, [party.phone, party.email].filter(Boolean).join(" · ")].filter(Boolean) : [];
-    const lineRows = o ? tot.lines.map((l, i) => `<tr><td class="r">${i + 1}</td><td>${esc(l.name)}${l.note ? `<br><small>${esc(l.note)}</small>` : ""}</td><td class="r">${esc(fq(l.qty))}</td><td>${esc(R.Units.label ? R.Units.label(l.unit) : l.unit)}</td><td class="r">${money(l.price)}</td><td class="r">${esc(O.VAT[l.vat])}</td><td class="r">${money(l.net)}</td></tr>`).join("")
-      : Array.from({ length: 12 }, (_, i) => `<tr class="blank"><td class="r">${i + 1}</td><td></td><td></td><td></td><td></td><td></td><td></td></tr>`).join("");
-    const L2 = "<span class=\"line\"></span>";
-    const body = `<div class="meta"><div>${o && o.demo ? `<span class="wm">PRZYKŁAD — DOKUMENT DEMONSTRACYJNY</span>` : ""}</div><div>${esc(o ? o.place || L.city || "" : L.city || "")}, ${o ? esc(dpl(o.date)) : "dnia " + L2}</div></div>
-      <h1>${esc(O.TITLES[kind])} nr ${o ? esc(o.no) : L2}${o && o.version > 1 ? ` <small>wersja ${o.version}</small>` : ""}<small>${esc(o ? o.title || "" : O.KINDS[kind])}</small></h1>
-      ${o && o.reference ? `<div style="font-size:9pt;color:#555">Dotyczy: ${esc(o.reference)}</div>` : ""}
-      <div class="parties"><div class="box"><h3>${kind === "ZAM" ? "Zamawiający" : "Zleceniodawca"}</h3>${us.map(esc).join("<br>")}</div>
-        <div class="box"><h3>${kind === "ZAM" ? "Dostawca" : "Wykonawca"}</h3>${o ? them.map(esc).join("<br>") : `${L2}<br>${L2}<br>NIP ${L2}`}</div></div>
-      ${o && o.intro ? `<p>${esc(o.intro)}</p>` : o ? "" : `<p>${kind === "ZAM" ? "Zamawiamy dostawę:" : "Zlecamy wykonanie:"}</p>`}
-      <table><thead><tr><th class="r" style="width:6%">Lp.</th><th>Nazwa towaru / usługi</th><th class="r" style="width:10%">Ilość</th><th style="width:8%">J.m.</th><th class="r" style="width:13%">Cena netto</th><th class="r" style="width:7%">VAT</th><th class="r" style="width:14%">Wartość netto</th></tr></thead><tbody>${lineRows}</tbody></table>
-      ${o ? `<table class="tot"><thead><tr><th>Stawka VAT</th><th class="r">Netto</th><th class="r">VAT</th><th class="r">Brutto</th></tr></thead><tbody>${tot.rates.map(r => `<tr><td>${esc(r.label)}</td><td class="r">${money(r.net)}</td><td class="r">${money(r.vat)}</td><td class="r">${money(r.gross)}</td></tr>`).join("")}
-        <tr class="sum"><td>Razem ${esc(cur())}</td><td class="r">${money(tot.net)}</td><td class="r">${money(tot.vat)}</td><td class="r">${money(tot.gross)}</td></tr></tbody></table>
-        <div class="words">Słownie brutto: ${esc(O.amountWords(tot.gross, cur()))}</div>` : `<div class="words">Razem brutto: ${L2} ${esc(cur())} &nbsp; słownie: ${L2}${L2}</div>`}
-      <div class="terms">${o ? blk("Termin", [o.deliveryFrom && dpl(o.deliveryFrom), o.deliveryTo && o.deliveryTo !== o.deliveryFrom && dpl(o.deliveryTo)].filter(Boolean).join(" – "))
-        + blk(kind === "ZAM" ? "Miejsce dostawy" : "Miejsce wykonania", o.deliveryPlace || (wh ? [wh.name, wh.address].filter(Boolean).join(", ") : ""))
-        + blk("Transport", o.transport) + blk("Płatność", `${O.PAY[o.payMethod] || "Przelew"}${o.payDays != null ? `, ${o.payDays} dni od otrzymania faktury` : ""}`)
-        + blk("Osoba kontaktowa", o.contact) + blk("Rachunek", L.account) : `<div><span>Termin:</span> ${L2}</div><div><span>Miejsce:</span> ${L2}</div><div><span>Transport:</span> ${L2}</div><div><span>Płatność:</span> ${L2}</div>`}</div>
-      ${o && o.conditions ? `<div class="cond"><b>Warunki:</b>\n${esc(o.conditions)}</div>` : ""}${o && o.notes ? `<div class="cond"><b>Uwagi:</b>\n${esc(o.notes)}</div>` : ""}
-      <p style="font-size:8.5pt;color:#555;margin-top:10px">Prosimy o potwierdzenie przyjęcia ${kind === "ZAM" ? "zamówienia" : "zlecenia"} do realizacji${o ? ` i podawanie numeru ${esc(o.no)} na fakturze i dokumentach dostawy` : ""}.</p>
-      <div class="sig"><div>${o ? esc([o.signer, o.signerTitle].filter(Boolean).join(", ")) : ""}<br><small>${kind === "ZAM" ? "Zamawiający" : "Zleceniodawca"} — podpis i pieczęć</small></div><div><br><small>${kind === "ZAM" ? "Dostawca" : "Wykonawca"} — potwierdzenie przyjęcia</small></div></div>`;
-    return page(L, body, o ? `${O.TITLES[kind]} ${o.no}` : `${O.TITLES[kind]} — formularz`);
+    const L = lh(), S = ST();
+    if (!o) return page(L, bodyBlank(blankKind, L), `${O.TITLES[blankKind]} — formularz`);
+    const lay = O.layoutOf(o);
+    const body = lay === "zlecenie" ? bodyZlecenie(o, L, S) : lay === "tabela" ? bodyTabela(o, L, S) : bodyZamowienie(o, L, S);
+    return page(L, body, `${O.TITLES[o.kind]} ${o.no}`, o.status === "DRAFT");
   }
   const paperHtml = () => page(lh(), "", "Papier firmowy");
+
+  /* ------------------------------------------------------------------ */
+  /* WZ / PZ na papierze firmowym — z dokumentów ERP (bez drugiej ewidencji)                              */
+  /* ------------------------------------------------------------------ */
+  const WZPZ = { PZ: ["PZ — PRZYJĘCIE ZEWNĘTRZNE", "Dostawca", "Data przyjęcia", "Dostarczył", "Przyjął (magazyn)"], WZ: ["WZ — WYDANIE ZEWNĘTRZNE", "Odbiorca", "Data wydania", "Wydał (magazyn)", "Odebrał"] };
+  /** Dokumenty PZ / WZ z operacji ERP (każdy dokument transakcji — ta sama numeracja co w rejestrze dokumentów). */
+  function erpDocs(S) {
+    const out = [], my = new Set(App.myWarehouses().map(w => w.id));
+    for (const op of S.operations) {
+      if (op.deleted || !my.has(op.whId)) continue;
+      for (const d of op.documents || []) if (d.type === "PZ" || d.type === "WZ") out.push({ op, d });
+    }
+    return out.sort((a, b) => a.op.date < b.op.date ? 1 : a.op.date > b.op.date ? -1 : String(b.d.no).localeCompare(String(a.d.no)));
+  }
+  function wzpzHtml(op, d, prices) {
+    const L = lh(), S = ST(), T5 = WZPZ[d.type], p = d.partnerId ? R.byId(S.partners, d.partnerId) : null, wh = R.byId(S.warehouses, op.whId), pr = R.byId(S.products, d.productId);
+    const party = p ? themLines({ name: p.name, address: p.address, city: p.city, nip: p.nip }) : [d.partner || ""];
+    const tr = (op.documents || []).find(x => x.type === "TR"), runs = tr && tr.transport && tr.transport.runs || [];
+    const rows = [["Numer dokumentu", esc(d.no)], ["Data dokumentu", esc(dpl(d.docDate || op.date))], [T5[2], esc(dpl(op.date))], ["Magazyn", esc([wh && wh.name, wh && wh.address].filter(Boolean).join(", "))],
+      [T5[1], party.map(esc).join("<br>")]];
+    if (d.basis) rows.push(["Podstawa", esc(d.basis)]);
+    if (op.extDoc) rows.push(["Dokument zewnętrzny", esc(typeof op.extDoc === "object" ? Object.values(op.extDoc).filter(Boolean).join(" ") : op.extDoc)]);
+    if (d.place && d.place !== (wh && wh.name)) rows.push(["Miejsce", esc(d.place)]);
+    const ordersOf = (S.orders || []).filter(x => (x.opIds || []).includes(op.id)).map(x => x.no);
+    if (ordersOf.length) rows.push(["Zamówienie / zlecenie", esc(ordersOf.join(", "))]);
+    const body = `<div class="date-r">${esc(L.city || "")}, dnia ${esc(dpl(d.docDate || op.date))}</div>${op.demo || S.meta && S.meta.sample ? "" : ""}
+      <h1 class="ti">${esc(T5[0])}<small>nr ${esc(d.no)}${op.status === "CANCELLED" ? " — ANULOWANY" : ""}</small></h1>
+      <table class="kv"><tbody>${rows.map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join("")}</tbody></table>
+      <table class="it"><thead><tr><th>Lp.</th><th>Towar</th><th class="r">Ilość</th><th>J.m.</th><th class="r">Masa t</th>${prices ? `<th class="r">Cena netto</th><th class="r">Wartość netto</th>` : ""}</tr></thead><tbody>
+        <tr><td>1</td><td>${esc(pr ? pr.name : "")}</td><td class="r">${esc(fq(d.qty))}</td><td>${esc(O.unitLabel(d.unit))}</td><td class="r">${d.weightT != null ? esc(fq(d.weightT)) : ""}</td>${prices ? `<td class="r">${d.price != null ? `${money(d.price)} zł/${esc(O.unitLabel(d.priceUnit || d.unit))}` : ""}</td><td class="r">${money(d.value)}</td>` : ""}</tr></tbody></table>
+      ${runs.length ? `<table class="it"><thead><tr><th>Kurs</th><th>Pojazd / przewoźnik</th><th>Kierowca</th><th>Kwit / dokument</th><th class="r">Ilość</th><th class="r">Masa t</th></tr></thead><tbody>${runs.map(r => `<tr><td>${esc(r.no || "")}</td><td>${esc([r.reg, r.company, r.vehicle].filter(Boolean).join(" · "))}</td><td>${esc(r.driver || "")}</td><td>${esc(r.kwit || "")}</td><td class="r">${r.qty != null ? esc(fq(r.qty)) : ""}</td><td class="r">${r.weightT != null ? esc(fq(r.weightT)) : ""}</td></tr>`).join("")}</tbody></table>` : ""}
+      ${op.notes ? `<table class="kv"><tbody><tr><th>Uwagi</th><td class="pre">${esc(op.notes)}</td></tr></tbody></table>` : ""}
+      <div class="sig2"><div><span></span>Wystawił: ${esc(op.userName || "")}</div><div><span></span>${esc(T5[3])}</div></div><div class="sig2" style="margin-top:12mm"><div></div><div><span></span>${esc(T5[4])}</div></div>`;
+    return page(L, body, `${d.type} ${d.no}`);
+  }
+  function wzpzDialog() {
+    const S = ST(), all = erpDocs(S);
+    const m = Modal.open({ title: "Dokument WZ / PZ na papierze firmowym", sub: "Dokumenty z ewidencji magazynowej (przyjęcia i wydania). Nowy dokument powstaje z operacji w programie — ruch magazynowy i numer nadaje ewidencja, bez podwójnego wpisywania.", xwide: true, id: "or-wzpz",
+      body: `<div class="toolbar"><div class="field"><label for="wz-q">Szukaj</label><input class="ctrl" id="wz-q" placeholder="numer, kontrahent, towar…"></div>${fld("wz-t", "Rodzaj", sel("wz-t", [["", "PZ i WZ"], ["PZ", "PZ — przyjęcia"], ["WZ", "WZ — wydania"]], ""))}
+        <label class="inline-opt"><input type="checkbox" id="wz-pr" checked> z cenami i wartością</label>${App.can("op.create") ? `<a class="btn" href="#/nowa" id="wz-new">${ic("plus", 15)} Nowa operacja (PZ / WZ)</a>` : ""}</div>
+        <div class="tbl-wrap"><table class="tbl" id="wz-table"><thead><tr><th>Rodzaj</th><th>Numer</th><th>Data</th><th>Kontrahent</th><th>Towar</th><th class="r">Ilość</th><th></th></tr></thead><tbody id="wz-body"></tbody></table></div>` });
+    const draw = () => {
+      const q = String(gv(m, "wz-q") || "").toLowerCase(), ty = gv(m, "wz-t");
+      const list = all.filter(x => (!ty || x.d.type === ty) && (!q || [x.d.no, x.d.partner, (R.byId(S.products, x.d.productId) || {}).name].join(" ").toLowerCase().includes(q))).slice(0, 200);
+      $("#wz-body", m.el).innerHTML = list.map((x, i) => `<tr><td><span class="badge">${esc(x.d.type)}</span></td><td class="mono">${esc(x.d.no)}</td><td>${esc(dpl(x.op.date))}</td><td>${esc(x.d.partner || "")}</td><td>${esc((R.byId(S.products, x.d.productId) || {}).name || "")}</td><td class="r">${esc(fq(x.d.qty))} ${esc(O.unitLabel(x.d.unit))}</td>
+        <td class="r nowrap"><button class="btn sm primary" type="button" data-wzp="${all.indexOf(x)}">${ic("print", 14)} Drukuj</button></td></tr>`).join("") || `<tr><td colspan="7" class="muted">Brak dokumentów</td></tr>`;
+      $$("[data-wzp]", m.el).forEach(b => b.onclick = () => { const x = all[Number(b.dataset.wzp)]; printHtml(wzpzHtml(x.op, x.d, !!gv(m, "wz-pr")), `${x.d.type} ${x.d.no}`); Store.exec("print.register", { kind: "DOC", title: `${x.d.type} ${x.d.no} (papier firmowy)`, range: x.op.date, wh: App.whName(x.op.whId), format: "print" }, SRC).catch(() => {}); });
+    };
+    draw();
+    $("#wz-q", m.el).oninput = draw; $("#wz-t", m.el).onchange = draw;
+    const nw = $("#wz-new", m.el); if (nw) nw.onclick = () => m.close();
+  }
   /** Druk: okno drukowania przeglądarki (drukarka albo „Zapisz jako PDF”); aplikacja na telefon — drukowanie systemu. */
   function printHtml(html, title) {
     if (Native && Native.on && root.RIWNative && typeof root.RIWNative.printHtml === "function") { try { root.RIWNative.printHtml(html, title); } catch (e) {} return; }
@@ -124,14 +250,19 @@
   }
   function orderDialog(o, preset) {
     const S = ST(), p = Object.assign({ kind: "ZAM", lines: [{}], whId: App.user().whId, date: App.today() }, preset || {}, o ? JSON.parse(JSON.stringify(o)) : {});
-    if (!o && p.templateId && !preset.lines) { const tp = O.templateOf(S, p.templateId); if (tp) Object.assign(p, { kind: tp.kind, title: tp.title, intro: tp.intro, conditions: tp.conditions, payDays: tp.payDays, lines: tp.lines.map(l => Object.assign({}, l)) }); }
+    if (!o && p.templateId && !preset.lines) { const tp = O.templateOf(S, p.templateId); if (tp) Object.assign(p, { kind: tp.kind, title: tp.title, intro: tp.intro, conditions: tp.conditions, payDays: tp.payDays, layout: tp.layout, payBasis: tp.payBasis, subject: tp.subject, tolerance: tp.tolerance, measure: tp.measure, shortDesc: tp.shortDesc, cargo: tp.cargo, lines: tp.lines.map(l => Object.assign({}, l)) }); }
     if (!p.lines || !p.lines.length) p.lines = [{}];
     const isNew = !o, sent = o && ["SENT", "CONFIRMED", "PARTIAL"].includes(o.status), party = p.party || {};
     const m = Modal.open({ title: o ? P("{k} {no}", { k: O.KINDS[o.kind], no: o.no }) : "Nowe zamówienie / zlecenie", sub: "Dokument na papierze firmowym. Zamówienie nie zmienia stanu magazynu — ruch powstaje z dokumentu zakupu (PZ).", xwide: true, id: "or-form",
       body: `<div class="or-form">
         ${isNew ? `${fld("of-kind", "Rodzaj", sel("of-kind", Object.entries(O.KINDS), p.kind))}${fld("of-tpl", "Szablon", sel("of-tpl", [["", "— bez szablonu —"]].concat(O.templates(S).map(x => [x.id, `${x.name}${x.builtin ? "" : " (własny)"}`])), p.templateId))}` : ""}
         ${fld("of-date", "Data", inp("of-date", p.date, 'type="date"'))}${fld("of-wh", "Magazyn (dostawa / miejsce)", sel("of-wh", [["", "—"]].concat(App.myWarehouses().map(w => [w.id, w.name])), p.whId))}
-        ${fld("of-title", "Tytuł dokumentu", inp("of-title", p.title), "wide")}
+        ${fld("of-title", "Tytuł dokumentu", inp("of-title", p.title))}${fld("of-layout", "Układ wydruku", sel("of-layout", Object.entries(O.LAYOUTS), O.layoutOf(p)))}
+        <div class="wide or-grid or-sect" data-for="ZAM">${fld("of-subject", "Przedmiot zamówienia", inp("of-subject", p.subject))}${fld("of-valid", "Czas obowiązywania (do)", inp("of-valid", p.validTo, 'type="date"'))}${fld("of-tol", "Tolerancja ilości", inp("of-tol", p.tolerance, 'placeholder="+/-10%"'))}
+          ${fld("of-measure", "Surowiec i pomiar", area("of-measure", p.measure, 2), "wide")}</div>
+        <div class="wide or-grid or-sect" data-for="ZLC">${fld("of-short", "Krótki opis usługi", area("of-short", p.shortDesc, 2), "wide")}${fld("of-full", "Dokładny opis usługi", area("of-full", p.fullDesc, 2), "wide")}
+          ${fld("of-cargo", "Rodzaj przewożonego towaru", inp("of-cargo", p.cargo))}${fld("of-rfrom", "Punkt wyjściowy", inp("of-rfrom", p.routeFrom))}${fld("of-rto", "Punkt wejściowy", inp("of-rto", p.routeTo))}
+          ${fld("of-load", "Terminy załadunku", inp("of-load", p.loadingTerms, 'placeholder="np. Grudzień 2026"'))}${fld("of-pcont", "Po stronie Zleceniobiorcy (kontakt)", inp("of-pcont", p.partyContact))}</div>
         <h4 class="or-h wide">${p.kind === "ZLC" ? "Wykonawca" : "Dostawca"}</h4>
         ${fld("of-partner", "Kontrahent", sel("of-partner", partnerOpts(p.kind), p.partnerId || (party.name ? "__new" : "")), "wide")}
         <div class="or-new wide ${p.partnerId || !party.name && p.partnerId !== "__new" ? "hidden" : ""}" id="of-newbox"><div class="or-grid">${fld("of-pn", "Nazwa", inp("of-pn", party.name))}${fld("of-pnip", "NIP", inp("of-pnip", party.nip))}${fld("of-paddr", "Adres", inp("of-paddr", party.address))}${fld("of-pcity", "Miejscowość", inp("of-pcity", party.city))}${fld("of-pphone", "Telefon", inp("of-pphone", party.phone))}${fld("of-pmail", "E-mail", inp("of-pmail", party.email, 'type="email"'))}</div>
@@ -144,11 +275,11 @@
         <h4 class="or-h wide">Warunki</h4>
         ${fld("of-df", "Termin od", inp("of-df", p.deliveryFrom, 'type="date"'))}${fld("of-dt", "Termin do", inp("of-dt", p.deliveryTo, 'type="date"'))}
         ${fld("of-place", p.kind === "ZLC" ? "Miejsce wykonania" : "Miejsce dostawy", inp("of-place", p.deliveryPlace, 'placeholder="puste = adres magazynu"'))}${fld("of-tr", "Transport", inp("of-tr", p.transport))}
-        ${fld("of-pm", "Forma płatności", sel("of-pm", Object.entries(O.PAY), p.payMethod || "przelew"))}${fld("of-pd", "Termin płatności (dni)", inp("of-pd", p.payDays ?? 14, 'inputmode="numeric"'))}
+        ${fld("of-pm", "Forma płatności", sel("of-pm", Object.entries(O.PAY), p.payMethod || "przelew"))}${fld("of-pd", "Termin płatności (dni)", inp("of-pd", p.payDays ?? 14, 'inputmode="numeric"'))}${fld("of-pb", "Liczony", sel("of-pb", Object.entries(O.PAY_BASIS).map(([k, v]) => [k, v || "— (sam termin)"]), p.payBasis === undefined ? (p.kind === "ZLC" ? "wystawienia" : "") : p.payBasis))}
         ${fld("of-cond", "Warunki (drukowane na dokumencie)", area("of-cond", p.conditions, 4), "wide")}
         ${fld("of-notes", "Uwagi", area("of-notes", p.notes, 2), "wide")}
         ${fld("of-signer", "Podpisuje", inp("of-signer", p.signer))}${fld("of-stitle", "Stanowisko", inp("of-stitle", p.signerTitle))}
-        ${fld("of-contact", "Osoba kontaktowa", inp("of-contact", p.contact))}${fld("of-cityp", "Miejscowość wystawienia", inp("of-cityp", p.place))}
+        ${fld("of-contact", "Osoba prowadząca (imię, nazwisko, telefon)", inp("of-contact", p.contact))}${fld("of-cityp", "Miejscowość wystawienia", inp("of-cityp", p.place))}
         ${sent ? fld("of-reason", "Powód zmiany (dokument był wysłany — powstanie nowa wersja)", inp("of-reason", ""), "wide") : ""}
         <div class="msg hidden wide" id="of-msg"></div></div>`,
       footer: `<button class="btn ghost" type="button" data-x2>Anuluj</button><button class="btn primary" type="button" id="of-save">${ic("check", 15)} Zapisz</button>` });
@@ -168,15 +299,20 @@
     };
     bindLines(); recalc();
     $("#of-addline", m.el).onclick = () => { readLines(); lines.push({ vat: lines.length ? lines[lines.length - 1].vat : "23", unit: "szt." }); drawLines(); };
+    const sects = () => { const k = isNew ? gv(m, "of-kind") : p.kind; $$(".or-sect", m.el).forEach(x => x.classList.toggle("hidden", x.dataset.for !== k)); };
+    sects(); const kd = $("#of-kind", m.el); if (kd) kd.addEventListener("change", () => { sects(); $("#of-layout", m.el).value = kd.value === "ZLC" ? "zlecenie" : "zamowienie"; });
     $("#of-partner", m.el).onchange = e => $("#of-newbox", m.el).classList.toggle("hidden", e.target.value !== "__new");
     const tpl = $("#of-tpl", m.el);
-    if (tpl) tpl.onchange = () => { const x = O.templateOf(ST(), tpl.value); if (!x) return; $("#of-kind", m.el).value = x.kind; $("#of-title", m.el).value = x.title || ""; $("#of-intro", m.el).value = x.intro || ""; $("#of-cond", m.el).value = x.conditions || ""; $("#of-pd", m.el).value = x.payDays ?? 14; if (x.lines.length && !readLines().some(l => l.name || l.qty)) { lines = x.lines.map(l => Object.assign({}, l)); drawLines(); } };
+    if (tpl) tpl.onchange = () => { const x = O.templateOf(ST(), tpl.value); if (!x) return; $("#of-kind", m.el).value = x.kind; $("#of-title", m.el).value = x.title || ""; $("#of-intro", m.el).value = x.intro || ""; $("#of-cond", m.el).value = x.conditions || ""; $("#of-pd", m.el).value = x.payDays ?? 14; $("#of-layout", m.el).value = x.layout || (x.kind === "ZLC" ? "zlecenie" : "zamowienie"); $("#of-pb", m.el).value = x.payBasis || "";
+      for (const [id, k] of [["of-subject", "subject"], ["of-tol", "tolerance"], ["of-measure", "measure"], ["of-short", "shortDesc"], ["of-cargo", "cargo"]]) $("#" + id, m.el).value = x[k] || ""; sects(); if (x.lines.length && !readLines().some(l => l.name || l.qty)) { lines = x.lines.map(l => Object.assign({}, l)); drawLines(); } };
     $("[data-x2]", m.el).onclick = m.close;
     $("#of-save", m.el).onclick = async () => {
       const pid = gv(m, "of-partner");
       const args = { id: o ? o.id : undefined, kind: isNew ? gv(m, "of-kind") : undefined, templateId: isNew ? gv(m, "of-tpl") : undefined, date: gv(m, "of-date"), whId: gv(m, "of-wh"), title: gv(m, "of-title"), reference: gv(m, "of-ref"), intro: gv(m, "of-intro"),
         lines: readLines(), deliveryFrom: gv(m, "of-df"), deliveryTo: gv(m, "of-dt"), deliveryPlace: gv(m, "of-place"), transport: gv(m, "of-tr"), payMethod: gv(m, "of-pm"), payDays: gv(m, "of-pd"),
-        conditions: gv(m, "of-cond"), notes: gv(m, "of-notes"), signer: gv(m, "of-signer"), signerTitle: gv(m, "of-stitle"), contact: gv(m, "of-contact"), place: gv(m, "of-cityp"), reason: gv(m, "of-reason"),
+        conditions: gv(m, "of-cond"), notes: gv(m, "of-notes"), layout: gv(m, "of-layout"), payBasis: gv(m, "of-pb"),
+        subject: gv(m, "of-subject"), validTo: gv(m, "of-valid"), tolerance: gv(m, "of-tol"), measure: gv(m, "of-measure"), shortDesc: gv(m, "of-short"), fullDesc: gv(m, "of-full"), cargo: gv(m, "of-cargo"),
+        routeFrom: gv(m, "of-rfrom"), routeTo: gv(m, "of-rto"), loadingTerms: gv(m, "of-load"), partyContact: gv(m, "of-pcont"), signer: gv(m, "of-signer"), signerTitle: gv(m, "of-stitle"), contact: gv(m, "of-contact"), place: gv(m, "of-cityp"), reason: gv(m, "of-reason"),
         origin: preset && preset.origin };
       if (pid && pid !== "__new") args.partnerId = pid;
       else { args.partnerId = ""; args.party = { name: gv(m, "of-pn"), nip: gv(m, "of-pnip"), address: gv(m, "of-paddr"), city: gv(m, "of-pcity"), phone: gv(m, "of-pphone"), email: gv(m, "of-pmail") }; args.saveParty = !!gv(m, "of-psave"); }
@@ -276,30 +412,34 @@
   function templateDialog(x) {
     const p = x || { kind: "ZLC", lines: [{}] };
     const m = Modal.open({ title: x && x.id ? P("Szablon: {n}", { n: x.name }) : "Nowy szablon", wide: true,
-      body: `<div class="or-grid">${fld("tp-kind", "Rodzaj", sel("tp-kind", Object.entries(O.KINDS), p.kind))}${fld("tp-name", "Nazwa szablonu", inp("tp-name", p.name))}${fld("tp-title", "Tytuł dokumentu", inp("tp-title", p.title))}${fld("tp-pd", "Termin płatności (dni)", inp("tp-pd", p.payDays ?? 14))}</div>
-        ${fld("tp-intro", "Wstęp", area("tp-intro", p.intro, 2))}${fld("tp-cond", "Warunki", area("tp-cond", p.conditions, 4))}
+      body: `<div class="or-grid">${fld("tp-kind", "Rodzaj", sel("tp-kind", Object.entries(O.KINDS), p.kind))}${fld("tp-name", "Nazwa szablonu", inp("tp-name", p.name))}${fld("tp-title", "Tytuł dokumentu", inp("tp-title", p.title))}${fld("tp-pd", "Termin płatności (dni)", inp("tp-pd", p.payDays ?? 14))}${fld("tp-pb", "Termin liczony", sel("tp-pb", Object.entries(O.PAY_BASIS).map(([k, v]) => [k, v || "—"]), p.payBasis || ""))}${fld("tp-layout", "Układ wydruku", sel("tp-layout", Object.entries(O.LAYOUTS), p.layout || (p.kind === "ZLC" ? "zlecenie" : "zamowienie")))}
+        ${fld("tp-subject", "Przedmiot zamówienia", inp("tp-subject", p.subject))}${fld("tp-tol", "Tolerancja ilości", inp("tp-tol", p.tolerance))}${fld("tp-cargo", "Rodzaj przewożonego towaru (zlecenie)", inp("tp-cargo", p.cargo))}</div>
+        ${fld("tp-measure", "Surowiec i pomiar (zamówienie)", area("tp-measure", p.measure, 2))}${fld("tp-short", "Krótki opis usługi (zlecenie)", area("tp-short", p.shortDesc, 2))}
+        ${fld("tp-intro", "Wstęp", area("tp-intro", p.intro, 2))}${fld("tp-cond", "Warunki / Uwagi (każdy punkt w osobnym wierszu)", area("tp-cond", p.conditions, 5))}
         ${fld("tp-lines", "Pozycje domyślne (każda w osobnym wierszu: nazwa; jednostka; VAT)", area("tp-lines", (p.lines || []).filter(l => l.name).map(l => [l.name, l.unit, l.vat].join("; ")).join("\n"), 4, 'placeholder="Transport drewna; kurs; 23"'))}<div class="msg hidden" id="tp-msg"></div>`,
       footer: `<button class="btn primary" type="button" id="tp-ok">Zapisz szablon</button>` });
     $("#tp-ok", m.el).onclick = async () => {
       const lines = String(gv(m, "tp-lines") || "").split("\n").map(r => r.split(";").map(s => s.trim())).filter(r => r[0]).map(([name, unit, vat]) => ({ name, unit: unit || "szt.", vat: String(vat || "23").replace("%", "") }));
-      const res = await Store.exec("order.template", { id: x && x.id || undefined, kind: gv(m, "tp-kind"), name: gv(m, "tp-name"), title: gv(m, "tp-title"), payDays: gv(m, "tp-pd"), intro: gv(m, "tp-intro"), conditions: gv(m, "tp-cond"), lines }, SRC);
+      const res = await Store.exec("order.template", { id: x && x.id || undefined, kind: gv(m, "tp-kind"), name: gv(m, "tp-name"), title: gv(m, "tp-title"), payDays: gv(m, "tp-pd"), intro: gv(m, "tp-intro"), conditions: gv(m, "tp-cond"), lines,
+        payBasis: gv(m, "tp-pb"), layout: gv(m, "tp-layout"), subject: gv(m, "tp-subject"), tolerance: gv(m, "tp-tol"), cargo: gv(m, "tp-cargo"), measure: gv(m, "tp-measure"), shortDesc: gv(m, "tp-short") }, SRC);
       if (!res.ok) { const g = $("#tp-msg", m.el); g.className = "msg err"; g.textContent = errText(res); return; }
       Toast.ok("Zapisano szablon"); m.close(); templatesDialog();
     };
   }
   function letterheadDialog() {
     const L = lh(), adm = App.can("settings.edit"), ro = adm ? "" : "disabled";
-    let logo = L.logo || "";
+    let logo = L.logo || "", banner = L.banner || "";
     const F = (id, lab, k, attrs) => fld(id, lab, inp(id, L[k], (attrs || "") + " " + ro));
-    const m = Modal.open({ title: "Papier firmowy", sub: adm ? "Dane drukowane w nagłówku i stopce zamówień, zleceń i pustych formularzy." : "Papier firmowy zmienia administrator.", xwide: true, id: "or-lh",
-      body: `<div class="or-lhgrid"><div><div class="or-grid">${F("lh-co", "Nazwa firmy", "company")}${F("lh-addr", "Adres", "address")}${F("lh-city", "Miejscowość", "city")}${F("lh-nip", "NIP", "nip")}${F("lh-regon", "REGON", "regon")}${F("lh-krs", "KRS", "krs")}
+    const m = Modal.open({ title: "Papier firmowy", sub: adm ? "Nagłówek i stopka drukowane na każdej stronie zamówień, zleceń, dokumentów WZ / PZ i pustych formularzy. Wartości domyślne pochodzą z szablonu papieru firmowego spółki." : "Papier firmowy zmienia administrator.", xwide: true, id: "or-lh",
+      body: `<div class="or-lhgrid"><div><div class="or-grid">${F("lh-co", "Nazwa firmy", "company")}${F("lh-addr", "Adres siedziby (ulica)", "address")}${F("lh-post", "Kod pocztowy", "postcode")}${F("lh-city", "Miejscowość", "city")}${F("lh-corr", "Adres do korespondencji", "corrAddress")}${F("lh-nip", "NIP", "nip")}${F("lh-regon", "REGON", "regon")}${F("lh-krs", "KRS", "krs")}${F("lh-court", "Sąd rejestrowy", "court")}
         ${F("lh-cap", "Kapitał zakładowy", "capital")}${F("lh-bank", "Bank", "bank")}${F("lh-acc", "Numer rachunku", "account")}${F("lh-phone", "Telefon", "phone")}${F("lh-mail", "E-mail", "email", 'type="email"')}${F("lh-www", "Strona www", "www")}
-        ${F("lh-signer", "Osoba podpisująca (domyślnie)", "signer")}${F("lh-stitle", "Stanowisko", "signerTitle")}${fld("lh-color", "Kolor firmowy", `<input type="color" class="ctrl" id="lh-color" value="${esc(L.color || "#1f6f43")}" ${ro}>`)}</div>
+        ${F("lh-signer", "Osoba podpisująca (domyślnie)", "signer")}${F("lh-stitle", "Stanowisko", "signerTitle")}${fld("lh-color", "Kolor firmowy", `<input type="color" class="ctrl" id="lh-color" value="${esc(L.color || "#0a1a21")}" ${ro}>`)}</div>
         ${fld("lh-foot", "Stopka (np. sąd rejestrowy, dodatkowe informacje)", area("lh-foot", L.footer, 2, ro))}
-        ${adm ? fld("lh-logo", "Logo (PNG / JPG / WEBP, do 400 kB)", `<input type="file" id="lh-logo" accept="image/png,image/jpeg,image/webp"> <button class="btn sm ghost" type="button" id="lh-nologo">Usuń logo</button>`) : ""}<div class="msg hidden" id="lh-msg"></div></div>
+        ${adm ? fld("lh-banner", "Nagłówek — obraz na całą szerokość strony (PNG / JPG, do 800 kB; zalecane 1550 × 206 px)", `<input type="file" id="lh-banner" accept="image/png,image/jpeg,image/webp"> <button class="btn sm ghost" type="button" id="lh-nobanner">Bez nagłówka obrazkowego</button>`) : ""}
+        ${adm ? fld("lh-logo", "Logo — używane, gdy brak obrazu nagłówka (PNG / JPG / WEBP, do 400 kB)", `<input type="file" id="lh-logo" accept="image/png,image/jpeg,image/webp"> <button class="btn sm ghost" type="button" id="lh-nologo">Usuń logo</button>`) : ""}<div class="msg hidden" id="lh-msg"></div></div>
         <div class="or-preview sm"><iframe id="lh-frame" title="Podgląd papieru firmowego" sandbox="allow-same-origin"></iframe></div></div>`,
       footer: adm ? `<button class="btn primary" type="button" id="lh-save">Zapisz</button>` : "" });
-    const collect = () => ({ company: gv(m, "lh-co"), address: gv(m, "lh-addr"), city: gv(m, "lh-city"), nip: gv(m, "lh-nip"), regon: gv(m, "lh-regon"), krs: gv(m, "lh-krs"), capital: gv(m, "lh-cap"), bank: gv(m, "lh-bank"), account: gv(m, "lh-acc"),
+    const collect = () => ({ company: gv(m, "lh-co"), address: gv(m, "lh-addr"), postcode: gv(m, "lh-post"), city: gv(m, "lh-city"), corrAddress: gv(m, "lh-corr"), court: gv(m, "lh-court"), banner, nip: gv(m, "lh-nip"), regon: gv(m, "lh-regon"), krs: gv(m, "lh-krs"), capital: gv(m, "lh-cap"), bank: gv(m, "lh-bank"), account: gv(m, "lh-acc"),
       phone: gv(m, "lh-phone"), email: gv(m, "lh-mail"), www: gv(m, "lh-www"), signer: gv(m, "lh-signer"), signerTitle: gv(m, "lh-stitle"), color: gv(m, "lh-color"), footer: gv(m, "lh-foot"), logo });
     const preview = () => { const c = collect(); $("#lh-frame", m.el).srcdoc = page(c, `<p style="color:#888;margin-top:40px;text-align:center">Treść dokumentu</p>`, "Papier firmowy"); };
     preview();
@@ -307,6 +447,9 @@
     const lf = $("#lh-logo", m.el);
     if (lf) lf.onchange = () => { const f = lf.files[0]; if (!f) return; if (f.size > 400 * 1024) return Toast.warn("Logo jest za duże", "Najwięcej 400 kB — zmniejsz plik."); const r = new FileReader(); r.onload = () => { logo = String(r.result); preview(); }; r.readAsDataURL(f); };
     const nl = $("#lh-nologo", m.el); if (nl) nl.onclick = () => { logo = ""; preview(); };
+    const bf = $("#lh-banner", m.el);
+    if (bf) bf.onchange = () => { const f = bf.files[0]; if (!f) return; if (f.size > 800 * 1024) return Toast.warn("Obraz nagłówka jest za duży", "Najwięcej 800 kB — zmniejsz plik."); const r = new FileReader(); r.onload = () => { banner = String(r.result); preview(); }; r.readAsDataURL(f); };
+    const nb = $("#lh-nobanner", m.el); if (nb) nb.onclick = () => { banner = ""; preview(); };
     const sv = $("#lh-save", m.el);
     if (sv) sv.onclick = async () => { const res = await Store.exec("letterhead.save", collect(), SRC); if (!res.ok) { const g = $("#lh-msg", m.el); g.className = "msg err"; g.textContent = errText(res); return; } Toast.ok("Zapisano papier firmowy"); m.close(); App.render(); };
   }
@@ -324,9 +467,9 @@
       const f = T(), list = filtered(), S = ST(), ed = canEdit();
       const sum = list.filter(o => o.status !== "CANCELLED").reduce((s, o) => s + (o.gross || 0), 0);
       const open = (S.orders || []).filter(o => ["ISSUED", "SENT", "CONFIRMED", "PARTIAL"].includes(o.status)).length;
-      return `<div class="page-head"><div class="titles"><h2>Zamówienia i zlecenia</h2><p>Zamówienia zakupu i zlecenia usług na papierze firmowym — wydruk A4 z logo, PDF, statusy i realizacja z dokumentów zakupu.</p></div>
+      return `<div class="page-head"><div class="titles"><h2>Generator dokumentów</h2><p>Zamówienia, zlecenia oraz dokumenty WZ i PZ na papierze firmowym — wydruk A4, PDF, statusy i realizacja z dokumentów zakupu.</p></div>
           <div class="actions">${ed ? `<button class="btn primary" type="button" id="or-new">${ic("plus", 15)} Nowe zamówienie / zlecenie</button><button class="btn" type="button" id="or-src">${ic("swap", 15)} Z dokumentu / planu</button><button class="btn" type="button" id="or-tpl">${ic("list", 15)} Szablony</button>` : ""}
-          <button class="btn" type="button" id="or-lh">${ic("file", 15)} Papier firmowy</button></div></div>
+          <button class="btn" type="button" id="or-wzpz">${ic("receipt", 15)} Dokument WZ / PZ</button><button class="btn" type="button" id="or-lh">${ic("file", 15)} Papier firmowy</button></div></div>
         ${!lh().company ? `<div class="info-line warn">${ic("alert", 15)}<span>Papier firmowy nie jest uzupełniony — ${App.can("settings.edit") ? "kliknij „Papier firmowy” i wpisz dane firmy oraz logo." : "poproś administratora o uzupełnienie danych firmy."}</span></div>` : ""}
         <div class="kpis or-kpis mt4"><div class="kpi"><div class="k-t">Dokumentów (filtr)</div><div class="k-v">${list.length}</div></div><div class="kpi"><div class="k-t">Otwarte (wystawione, w realizacji)</div><div class="k-v">${open}</div></div><div class="kpi"><div class="k-t">Wartość brutto (filtr, bez anulowanych)</div><div class="k-v">${money(sum)} <u>${esc(cur())}</u></div></div></div>
         <div class="card mt4"><div class="toolbar"><div class="field"><label for="or-q">Szukaj</label><input class="ctrl" id="or-q" value="${esc(f.q)}" placeholder="numer, kontrahent, pozycja…"></div>
@@ -339,7 +482,7 @@
     bind(page) {
       const f = T(), S = ST();
       const on = (s, fn) => { const el = $(s, page); if (el) el.onclick = fn; };
-      on("#or-new", () => orderDialog(null, {})); on("#or-src", sourceDialog); on("#or-tpl", templatesDialog); on("#or-lh", letterheadDialog);
+      on("#or-new", () => orderDialog(null, {})); on("#or-src", sourceDialog); on("#or-tpl", templatesDialog); on("#or-lh", letterheadDialog); on("#or-wzpz", wzpzDialog);
       on("#or-blank-zam", () => printHtml(docHtml(null, "ZAM"), "Zamówienie — formularz")); on("#or-blank-zlc", () => printHtml(docHtml(null, "ZLC"), "Zlecenie — formularz")); on("#or-paper", () => printHtml(paperHtml(), "Papier firmowy"));
       on("#or-xlsx", () => { const list = filtered(); UI.xlsxTable(`zamowienia_${App.today()}`, "Zamówienia i zlecenia", ["Numer", "Data", "Rodzaj", "Kontrahent", "NIP", "Pozycje", "Magazyn", "Netto", "Brutto", "Status", "Realizacja %", "Wystawił"],
         list.map(o => { const p = O.party(S, o), rz = O.realization(S, o); return [o.no, o.date, O.KINDS[o.kind], p.name, p.nip, (o.lines || []).map(l => `${l.name} ${l.qty} ${l.unit}`).join("; "), App.whName(o.whId) || "", o.net, o.gross, O.STATUS[o.status], rz.pct === null ? "" : rz.pct, o.createdBy]; }), [f.from, f.to].filter(Boolean).join(" – ")); });
@@ -348,5 +491,5 @@
       $$("[data-or]", page).forEach(r => r.onclick = () => orderCard(r.dataset.or));
     }
   };
-  UI.Orders = { docHtml, paperHtml, orderCard, orderDialog };
+  UI.Orders = { docHtml, paperHtml, wzpzHtml, erpDocs, page, letterhead: lh, orderCard, orderDialog };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -53,7 +53,10 @@ serwerowi do wysyłki e-maili (Resend); bez poczty zaproszenia zapisują się ja
 
 ## Nowe w 3.17.0
 
-**Zamówienia i zlecenia na papierze firmowym** — menu **Zamówienia i zlecenia** ([`docs/ZAMOWIENIA.md`](docs/ZAMOWIENIA.md)).
+**Generator dokumentów na papierze firmowym** — menu **Generator dokumentów** ([`docs/ZAMOWIENIA.md`](docs/ZAMOWIENIA.md)).
+- Domyślny papier firmowy **ResInvest Commodities PL S.A.** (nagłówek obrazkowy i stopka z danymi spółki z szablonu Word, na każdej stronie); układy dokumentów odwzorowane z wzorów firmy: **zamówienie** (tabela „pole — wartość”, szkic jako „ZAMÓWIENIE — PROJEKT” ze znakiem wodnym) i **zlecenie** (sekcje w ramkach), a także tabela pozycji z VAT.
+- **Dokumenty WZ i PZ** z ewidencji magazynowej na papierze firmowym (z cenami lub bez, z kursami transportu i podpisami).
+- Prezentacja programu dla Zarządu: [`docs/PREZENTACJA_ZARZAD.md`](docs/PREZENTACJA_ZARZAD.md).
 - Zamówienia zakupu (ZAM) i zlecenia usług (ZLC: transport, rąbanie, usługi leśne, własne) z 5 szablonów wbudowanych i szablonów firmy (dodawanie, kopia, edycja).
 - Kontrahent z kartoteki albo nowy — z opcją dopisania do kartoteki (kontrola NIP i duplikatów); pozycje z ceną netto i VAT, sumy na żywo, kwota brutto słownie.
 - Wydruk A4 na **papierze firmowym** (logo, dane firmy, kolor, stopka, osoba podpisująca) albo „Zapisz jako PDF”; PDF programu; **puste formularze** zamówienia / zlecenia do wypełnienia ręcznie i czysty papier firmowy.
