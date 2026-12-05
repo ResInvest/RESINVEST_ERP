@@ -58,18 +58,21 @@
     if (L.banner) return `<div class="hd"><img class="banner" src="${esc(L.banner)}" alt=""></div>`;
     return `<div class="hd"><div class="lg">${L.logo ? `<img src="${esc(L.logo)}" alt="">` : ""}<b>${esc(L.company || "Uzupełnij papier firmowy")}</b></div></div>`;
   }
-  function footer(L) {
+  /** Etykiety stopki papieru firmowego (dokumenty w języku polskim; czeski / angielski — np. prezentacja programu). */
+  const FOOT = { pl: ["siedziba", "Adres do korespondencji", "Wysokość kapitału zakładowego"], cs: ["sídlo", "Korespondenční adresa", "Výše základního kapitálu"], en: ["registered office", "Correspondence address", "Share capital"] };
+  function footer(L, lang) {
+    const F = FOOT[lang] || FOOT.pl;
     const seat = [L.address, [L.postcode, L.city].filter(Boolean).join(" ")].filter(Boolean).join(", ");
     const reg = [L.nip && `NIP: ${L.nip}`, L.regon && `REGON: ${L.regon}`, L.krs && `KRS: ${L.krs}${L.court ? " - " + L.court : ""}`].filter(Boolean).join(", ");
     const bank = [L.bank, L.account].filter(Boolean).join(": ");
-    return `<div class="ft"><div class="l"><b>${esc([L.company, seat && "siedziba: " + seat].filter(Boolean).join(", "))}</b>${L.corrAddress ? `<br>Adres do korespondencji: ${esc(L.corrAddress)}` : ""}${reg ? `<br>${esc(reg)}` : ""}${L.capital ? `<br>Wysokość kapitału zakładowego ${esc(L.capital)}` : ""}${bank ? `<br>${esc(bank)}` : ""}${L.footer ? `<br>${esc(L.footer)}` : ""}</div>
+    return `<div class="ft"><div class="l"><b>${esc([L.company, seat && `${F[0]}: ${seat}`].filter(Boolean).join(", "))}</b>${L.corrAddress ? `<br>${F[1]}: ${esc(L.corrAddress)}` : ""}${reg ? `<br>${esc(reg)}` : ""}${L.capital ? `<br>${F[2]} ${esc(L.capital)}` : ""}${bank ? `<br>${esc(bank)}` : ""}${L.footer ? `<br>${esc(L.footer)}` : ""}</div>
       <div class="r">${[L.phone && `tel. ${esc(L.phone)}`, L.email && esc(L.email)].filter(Boolean).join("<br>")}${L.www ? `<br><b>${esc(L.www)}</b>` : ""}</div></div>`;
   }
   /** Strona A4: nagłówek i stopka powtarzane na każdej stronie wydruku (odstępy jak w szablonie Word firmy). */
-  function page(L, body, title, draft) {
+  function page(L, body, title, draft, lang) {
     const color = /^#[0-9a-f]{6}$/i.test(L.color || "") ? L.color : "#0A1A21";
     const hh = L.banner ? "27.8mm" : "30mm";
-    return `<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>${esc(title)}</title><style>:root{--c:${color};--hh:${hh};--fh:34mm;--top:40mm;--bot:29mm}${DOC_CSS}<\/style></head><body><div class="sheet">${header(L)}${footer(L)}${draft ? `<div class="wmk">PROJEKT</div>` : ""}
+    return `<!doctype html><html lang="${esc(lang || "pl")}"><head><meta charset="utf-8"><title>${esc(title)}</title><style>:root{--c:${color};--hh:${hh};--fh:34mm;--top:40mm;--bot:29mm}${DOC_CSS}<\/style></head><body><div class="sheet">${header(L)}${footer(L, lang)}${draft ? `<div class="wmk">PROJEKT</div>` : ""}
       <table class="pg"><thead><tr><td></td></tr></thead><tfoot><tr><td></td></tr></tfoot><tbody><tr><td>${body}</td></tr></tbody></table></div></body></html>`;
   }
   const L2 = `<span class="line"></span>`;

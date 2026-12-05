@@ -1,4 +1,4 @@
-# ResInvest ERP 3.17 — prezentacja dla Zarządu
+# ResInvest ERP — prezentacja programu
 
 ## Co to jest
 
@@ -16,6 +16,7 @@ Jeden program zastępuje arkusze, papierowe kwity i ręczne zestawienia. Wszystk
 
 - **Serwer firmy** — program instalowany na serwerze w firmie (instalator Windows). Dane są w centralnej bazie **PostgreSQL**.
 - **Stanowiska** — pracownicy otwierają program w przeglądarce na komputerze, w telefonie albo w aplikacji Android. Na stanowiskach nic się nie instaluje.
+- **Trzy języki** — program działa w języku **polskim**, **czeskim** i **angielskim**. Każdy użytkownik wybiera swój język.
 - **Praca bez sieci** — możliwa na jednym stanowisku (tryb lokalny). Jest też wersja demonstracyjna do szkoleń.
 - **Wielu użytkowników naraz** — zmiany widać od razu u wszystkich. Każdy pracownik widzi tylko swoje magazyny i ma uprawnienia według roli: Administrator, Kierownik, Magazynier, Obserwator, Audytor.
 
@@ -49,7 +50,12 @@ Jeden program zastępuje arkusze, papierowe kwity i ręczne zestawienia. Wszystk
 
 ## Stan prac i kolejne kroki
 
-- **Wersja 3.17** — program sprawdzany automatycznie ponad 900 testami (logika, serwer, przeglądarka, telefon).
+- **Gotowe** — moduły opisane powyżej; program sprawdzany automatycznie ponad 900 testami (logika, serwer, przeglądarka, telefon).
+- **W realizacji: moduł Wagi i kwity wagowe**:
+  - połączenie z miernikiem wagi najazdowej **RHEWA 82c**;
+  - kamera odczytująca numery rejestracyjne pojazdów;
+  - kamera pokazująca z góry materiał na naczepie;
+  - kwit wagowy (ważenie wjazd / wyjazd, netto) powiązany z przyjęciem lub wydaniem.
 - **Do wdrożenia**:
   1. instalacja na serwerze firmy z PostgreSQL i certyfikatem HTTPS;
   2. konfiguracja poczty;
