@@ -21,6 +21,7 @@
   if (!R.YardPlan && typeof require === "function") require("./yardplan.js");
   if (!R.Eudr && typeof require === "function") require("./eudr.js");
   if (!R.Orders && typeof require === "function") require("./orders.js");
+  if (!R.Weigh && typeof require === "function") require("./weigh.js");
   const t = (s, p) => R.I18N.t(s, p);
   const N_ = s => s;
   const str = v => String(v == null ? "" : v).trim();
@@ -121,6 +122,13 @@
     "order.from": { perm: "orders.edit", run: (s, a, c) => R.Orders.draftFrom(s, a, c) },
     "order.template": { perm: "orders.edit", run: (s, a, c) => R.Orders.saveTemplate(s, a, c) },
     "letterhead.save": { perm: "settings.edit", run: (s, a, c) => R.Orders.saveLetterhead(s, a, c) },
+    // wagi i kwity wagowe — masę z wagi dołącza serwer (komenda „weigh.capture” w riw-server); tu tylko wpis ręczny i symulator
+    "weigh.first": { perm: "weigh.run", run: (s, a, c) => R.Weigh.first(s, a, c) },
+    "weigh.second": { perm: "weigh.run", run: (s, a, c) => R.Weigh.second(s, a, c) },
+    "weigh.edit": { perm: "weigh.run", run: (s, a, c) => R.Weigh.edit(s, a, c) },
+    "weigh.cancel": { perm: "weigh.run", run: (s, a, c) => R.Weigh.cancel(s, a, c) },
+    "weigh.link": { perm: "weigh.run", run: (s, a, c) => R.Weigh.link(s, a, c) },
+    "weigh.config": { perm: "weigh.manual", run: (s, a, c) => R.Weigh.saveConfig(s, a, c) },
     "eudr.lot.save": { run: (s, a, c) => R.Eudr.saveLot(s, a, c) },
     "eudr.lot.fromOp": { run: (s, a, c) => R.Eudr.lotFromOp(s, a, c) },
     "eudr.lot.link": { run: (s, a, c) => R.Eudr.linkOp(s, a, c) },
@@ -195,6 +203,7 @@
     for (const k of ["yard", "trains", "loadPlans"]) out[k] = (state[k] || []).filter(x => inA(x.whId));
     // EUDR: partie z dostępnych magazynów; dokumenty i wpisy DDS powiązane z tymi partiami albo tylko z dostawcą
     out.orders = (state.orders || []).filter(o => !o.whId || inA(o.whId));
+    out.weighings = (state.weighings || []).filter(w => inA(w.whId));
     out.eudrLots = (state.eudrLots || []).filter(l => !l.whId || inA(l.whId));
     const lotIds = new Set(out.eudrLots.map(l => l.id)), lotOk = x => !(x.lotIds || []).length || x.lotIds.some(id => lotIds.has(id));
     out.eudrDocs = (state.eudrDocs || []).filter(lotOk);

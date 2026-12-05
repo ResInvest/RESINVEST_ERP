@@ -51,6 +51,18 @@ Program nie korzysta z bibliotek zewnętrznych pobieranych z sieci (CDN) — wsz
 (dołączony dekoder kodów QR jsQR 1.4.0, licencja Apache-2.0: `app/vendor/jsQR.LICENSE`). Internet jest potrzebny tylko
 serwerowi do wysyłki e-maili (Resend); bez poczty zaproszenia zapisują się jako pliki `.eml`.
 
+## Nowe w 3.18.0
+
+**Waga i kwity wagowe** — menu **Waga i kwity wagowe** ([`docs/WAGA.md`](docs/WAGA.md)).
+- Stanowisko wagowe: masa na żywo z miernika wagi najazdowej **RHEWA 82c** (82comfort, 82c-2) ze stanem spoczynku / ruchu / braku połączenia, podgląd z **kamery numerów rejestracyjnych** (z odczytanym numerem) i **kamery ładunku z góry**.
+- Kwit wagowy `KW/0001/12/2026`: pierwsze i drugie ważenie (przyjęcie / wydanie), brutto / tara / netto, pojazdy na placu, ważenie jednorazowe z tarą z pamięci, zdjęcia z obu kamer zapisane w chwili ważenia w folderze skanów (z kopią).
+- **Dokument PZ / WZ z kwitu** — formularz operacji z kontrahentem, towarem i tonażem z wagi; po zatwierdzeniu kwit wiąże się z dokumentem. Wydruk kwitu na papierze firmowym, rejestr z filtrami, eksport do Excela.
+- Bezpieczeństwo: masa z wagi tylko z serwera (stabilna i świeża, ten sam wydruk miernika nie posłuży dwa razy); wpis ręczny tylko z uprawnieniem `weigh.manual` i powodem; kwitów się nie usuwa (anulowanie z powodem); hasła kamer i tokeny wyłącznie w `server.env`.
+- Połączenie z miernikiem bez dodatkowych bibliotek: karta Ethernet miernika / konwerter RS-232 → Ethernet, port COM serwera albo **łącznik przy wadze** (`ResInvestERP-LacznikWagi.cmd`); formaty: kwit miernika, telegram ciągły, wyrażenie regularne dla bloku danych ustawionego przez serwis RHEWA; okno **Diagnostyka miernika** z ostatnimi telegramami. Symulator do szkoleń (odczyty oznaczone).
+- Ekran wagi przetłumaczony na czeski i angielski (wydruk kwitu po polsku, jak pozostałe dokumenty firmowe).
+- Uprawnienia `weigh.run` (Magazynier, Kierownik) i `weigh.manual` (Kierownik); dane w bazie serwera (kolekcja `weighings`).
+- Testy: `tests/weigh318.test.mjs` (10), `tests/weigh-server318.test.mjs` (4, atrapa miernika TCP i kamer), `tests/e2e318weigh.cjs` (24). Działanie z prawdziwym miernikiem i kamerami wymaga sprawdzenia na miejscu po ustaleniu formatu danych z serwisem RHEWA.
+
 ## Nowe w 3.17.0
 
 **Generator dokumentów na papierze firmowym** — menu **Generator dokumentów** ([`docs/ZAMOWIENIA.md`](docs/ZAMOWIENIA.md)).

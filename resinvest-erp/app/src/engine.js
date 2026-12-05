@@ -25,7 +25,7 @@
   /** Tekst do zapisania w danych: struktura {k, p} (tłumaczona przy wyświetlaniu). */
   const Lx = (k, p) => ({ k, p: p || {} });
 
-  const VERSION = "3.17.0";
+  const VERSION = "3.18.0";
   const SCHEMA = 9;
   const Q = 6;                 // precyzja wewnętrzna ilości
   const EPS = 1e-6;
@@ -239,13 +239,15 @@
     "scans.add": N_("Skany dokumentów i zdjęcia — dodawanie do operacji"), "scans.delete": N_("Skany dokumentów i zdjęcia — usuwanie"),
     "yard.edit": N_("Plan placu — pryzmy i infrastruktura"), "trains.edit": N_("Terminarz pociągów — planowanie i zatwierdzanie"),
     "load.run": N_("Załadunek pociągu — symulacja i realizacja"),
-    "orders.edit": N_("Zamówienia i zlecenia — wystawianie, statusy, papier firmowy (szablony)")
+    "orders.edit": N_("Zamówienia i zlecenia — wystawianie, statusy, papier firmowy (szablony)"),
+    "weigh.run": N_("Waga — ważenie pojazdów i kwity wagowe"),
+    "weigh.manual": N_("Waga — wpis ręczny masy, konfiguracja wag i tar")
   };
   const CREATE_PERMS = ["receipts.create", "issues.create", "production.create", "mm.create"];
   const ROLE_DEFAULTS = {
     admin: ["*"],
-    kierownik: [...CREATE_PERMS, "mm.receive", "op.approve", "documents.cancel", "documents.delete", "documents.correct", "inventory.correct", "production.correct", "sales.correct", "purchases.correct", "inv.open", "inv.count", "inv.close", "factors.edit", "fleet.edit", "master.edit", "planner.edit", "report.view", "reports.export", "history.read", "users.read", "scans.add", "scans.delete", "yard.edit", "trains.edit", "load.run", "orders.edit"],
-    magazynier: [...CREATE_PERMS, "mm.receive", "inv.count", "report.view", "history.read", "scans.add", "yard.edit", "load.run"],
+    kierownik: [...CREATE_PERMS, "mm.receive", "op.approve", "documents.cancel", "documents.delete", "documents.correct", "inventory.correct", "production.correct", "sales.correct", "purchases.correct", "inv.open", "inv.count", "inv.close", "factors.edit", "fleet.edit", "master.edit", "planner.edit", "report.view", "reports.export", "history.read", "users.read", "scans.add", "scans.delete", "yard.edit", "trains.edit", "load.run", "orders.edit", "weigh.run", "weigh.manual"],
+    magazynier: [...CREATE_PERMS, "mm.receive", "inv.count", "report.view", "history.read", "scans.add", "yard.edit", "load.run", "weigh.run"],
     obserwator: ["report.view", "history.read"],
     audytor: ["report.view", "reports.export", "history.read", "audit.read", "users.read"]
   };
@@ -522,8 +524,8 @@
       config: Object.assign({ m3_mp: 4, mp_t: 0.33, woodTPerM3: 0.952, t_gj: 8.5, currency: "zł", kmRateDefault: 5, chipRateDefault: 10, wagonMPDefault: 120, maxWagons: 60, companyDomains: ["resinvest.group"], requireApproval: false, allowSelfRegistration: false, mmMode: "two", docNumbering: "wz", factorHistory: [] }, config || {}),
       warehouses: [], users: [], products: [], partners: [], carriers: [], extraTypes: [],
       fleet: { vehicles: [], drivers: [], chippers: [], operators: [] },
-      operations: [], drafts: [], ledger: [], inventory: [], audit: [], seq: {}, rolePerms: {}, plans: [], notices: [], templates: [], yard: [], trains: [], loadPlans: [], orders: [], eudrLots: [], eudrDocs: [], eudrDds: [], eudrSuppliers: [], eudrAudits: [], eudrTraining: [], eudrTests: [],
-      meta: { lastMonthCheck: null, createdAt: null }
+      operations: [], drafts: [], ledger: [], inventory: [], audit: [], seq: {}, rolePerms: {}, plans: [], notices: [], templates: [], yard: [], trains: [], loadPlans: [], orders: [], weighings: [], eudrLots: [], eudrDocs: [], eudrDds: [], eudrSuppliers: [], eudrAudits: [], eudrTraining: [], eudrTests: [],
+      meta: { lastMonthCheck: null, createdAt: null, weighPerms: true }
     };
   }
   function validateStateShape(s) {
@@ -637,7 +639,7 @@
     // 3.11: szablony operacji — kolekcja opcjonalna (bez zmiany schematu; starsze dane i kopie zapasowe — pusta lista)
     if (!Array.isArray(s.templates)) s.templates = [];
     // 3.15: plan placu, terminarz pociągów i plany załadunku — kolekcje opcjonalne (bez zmiany schematu)
-    for (const k of ["yard", "trains", "loadPlans", "orders", "eudrLots", "eudrDocs", "eudrDds", "eudrSuppliers", "eudrAudits", "eudrTraining", "eudrTests"]) if (!Array.isArray(s[k])) s[k] = [];
+    for (const k of ["yard", "trains", "loadPlans", "orders", "weighings", "eudrLots", "eudrDocs", "eudrDds", "eudrSuppliers", "eudrAudits", "eudrTraining", "eudrTests"]) if (!Array.isArray(s[k])) s[k] = [];
     // 3.12: historia przeliczników miesięcznych (bez zmiany schematu); rola zamykająca okresy decyduje o przelicznikach
     if (s.config && !Array.isArray(s.config.factorHistory)) s.config.factorHistory = [];
     for (const [role, list] of Object.entries(s.rolePerms || {})) if (Array.isArray(list) && list.includes("inv.close") && !list.includes("factors.edit")) s.rolePerms[role] = list.concat("factors.edit");
@@ -648,6 +650,17 @@
       if (list.some(p => CREATE_PERMS.includes(p)) && !list.includes("scans.add")) list = list.concat("scans.add");
       if (list.includes("documents.delete") && !list.includes("scans.delete")) list = list.concat("scans.delete");
       s.rolePerms[role] = list;
+    }
+    // 3.18: wagi — jednorazowo: role z własną listą, które ładują pociągi, ważą; role wystawiające zamówienia także wpisują masę ręcznie
+    if (s.meta && !s.meta.weighPerms) {
+      for (const [role, list] of Object.entries(s.rolePerms || {})) {
+        if (!Array.isArray(list)) continue;
+        let l = list;
+        if ((l.includes("load.run") || l.includes("orders.edit")) && !l.includes("weigh.run")) l = l.concat("weigh.run");
+        if (l.includes("orders.edit") && !l.includes("weigh.manual")) l = l.concat("weigh.manual");
+        s.rolePerms[role] = l;
+      }
+      s.meta.weighPerms = true;
     }
     // 3.14: motywy wycofane (Office 98 / 2003) → Office 2007; rodzaj „Załadunek wagonów” (rozliczenie za tonę przy sprzedaży koleją)
     for (const u of s.users || []) if (THEME_ALIASES[u.theme]) u.theme = THEME_ALIASES[u.theme];

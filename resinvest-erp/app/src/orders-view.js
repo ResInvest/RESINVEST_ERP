@@ -494,5 +494,5 @@
       $$("[data-or]", page).forEach(r => r.onclick = () => orderCard(r.dataset.or));
     }
   };
-  UI.Orders = { docHtml, paperHtml, wzpzHtml, erpDocs, page, letterhead: lh, orderCard, orderDialog };
+  UI.Orders = { docHtml, paperHtml, wzpzHtml, erpDocs, page, printHtml, letterhead: lh, orderCard, orderDialog };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -40,7 +40,7 @@
 #include AddBackslash(SourcePath) + "build\" + EditionId + "\edition.iss"
 
 #define AppName "ResInvest ERP"
-#define AppVersion "3.17.0"
+#define AppVersion "3.18.0"
 #define AppPublisher "ResInvest Commodities"
 #define AppURL "http://localhost:8080/"
 #define ServerPort "8080"
@@ -277,6 +277,9 @@ Source: "..\server\*.mjs"; DestDir: "{app}\server"; Components: server; Flags: i
 ; warstwa bazy danych (SQLite / PostgreSQL), narzędzie migracji i sterownik PostgreSQL (node_modules: npm ci --omit=dev przed budową)
 Source: "..\server\db\*.mjs"; DestDir: "{app}\server\db"; Components: server; Flags: ignoreversion
 Source: "..\server\http\*.mjs"; DestDir: "{app}\server\http"; Components: server; Flags: ignoreversion
+; 3.18: łącznik miernika wagi (RHEWA 82c), kamery przy wadze; łącznik dla komputera przy wadze
+Source: "..\server\scale\*.mjs"; DestDir: "{app}\server\scale"; Components: server; Flags: ignoreversion
+Source: "..\tools\scale-bridge.mjs"; DestDir: "{app}\tools"; Components: server; Flags: ignoreversion
 Source: "..\tools\db-migrate.mjs"; DestDir: "{app}\tools"; Components: server; Flags: ignoreversion
 Source: "..\node_modules\*"; DestDir: "{app}\node_modules"; Components: server; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\app\src\*.js"; DestDir: "{app}\app\src"; Components: server; Flags: ignoreversion

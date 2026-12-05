@@ -30,6 +30,7 @@ import { createStateViews, sinceOf } from "./http/state-view.mjs";
 import { createWindowLimiter } from "./http/rate-limit.mjs";
 import { envValue, setEnvLine } from "./env-file.mjs";
 import { createEudrRoutes } from "./eudr-routes.mjs";
+import { createScaleRoutes } from "./scale/routes.mjs";
 
 const [major, minor] = process.versions.node.split(".").map(Number);
 if (major < 22 || (major === 22 && minor < 13)) { console.error(`ResInvest ERP Serwer wymaga Node.js 22.13 lub nowszego (jest ${process.versions.node}).`); process.exit(1); }
@@ -143,6 +144,8 @@ const { statePayload } = createStateViews({ store, R, Service, ROWS });
 const metaOf = req => ({ ip: ipOf(req), ua: String(req.headers["user-agent"] || "").slice(0, 200) });
 // 3.16: moduł EUDR — pliki dokumentów i system informacyjny EUDR (TRACES); dane dostępowe wyłącznie z server.env
 const eudrRoutes = createEudrRoutes({ store, R, cfg, env, log, json, readRaw, readBody, broadcast, statePayload: (...a) => statePayload(...a), sinceOf, metaOf, SEC_HEADERS });
+// 3.18: wagi i kwity wagowe — łącznik miernika (RHEWA 82c: RS-232 / Ethernet), kamery numerów i ładunku; ustawienia wyłącznie z server.env
+const scaleRoutes = createScaleRoutes({ store, R, cfg, env, log, json, readRaw, readBody, broadcast, statePayload: (...a) => statePayload(...a), sinceOf, metaOf, SEC_HEADERS });
 /** Adres programu w linkach e-mail: APP_URL; bez niego — adres wyznaczony przez serwer (nigdy z nagłówka Host). */
 const appUrl = () => {
   if (env.APP_URL) return String(env.APP_URL).replace(/\/+$/, "");
@@ -363,6 +366,8 @@ async function handleApi(req, res, url) {
   const sess = store.state ? store.session(sid) : null;
   const L = langOf(req, sess && sess.user);
   I18N.setLang(L);
+  // urządzenia przy wadze (łącznik miernika, kamera numerów) — uwierzytelnianie tokenem z server.env, bez sesji przeglądarki
+  if (path.startsWith("/api/scale/") && await scaleRoutes.device(req, res, path, method, url)) return;
   if (method !== "GET") {
     // ochrona przed CSRF: własny nagłówek (wymusza preflight dla obcych stron) + zgodność Origin
     if (req.headers["x-riw"] !== "1") return json(req, res, 403, { ok: false, error: t("Żądanie odrzucone (brak nagłówka aplikacji)") });
@@ -511,6 +516,7 @@ async function handleApi(req, res, url) {
     return;
   }
   if (path.startsWith("/api/eudr/") && await eudrRoutes(req, res, path, method, url, user)) return;
+  if (path.startsWith("/api/scale/") && await scaleRoutes.handle(req, res, path, method, url, user)) return;
   /* ---- 3.14: skany dokumentów i zdjęcia operacji ---- */
   if (path === "/api/scans" && method === "POST") {
     R.applyRoles(store.state);
@@ -563,6 +569,8 @@ async function handleApi(req, res, url) {
     // 3.16: plik dokumentu EUDR dołącza wyłącznie serwer po zapisaniu (/api/eudr/files); wyniki testów sieciowych zapisuje serwer
     if (cmd === "eudr.doc.save" && args.file) return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: "Pliki dokumentów EUDR wysyła się przez /api/eudr/files" }, today: store.today() });
     if (cmd === "eudr.tests.record") args.mode = "local";
+    // 3.18: ważenie na serwerze — masę z miernika i zdjęcia z kamer dołącza wyłącznie serwer (/api/scale/capture)
+    if (cmd === "weigh.first" || cmd === "weigh.second") return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Ważenie wykonuje się z ekranu Waga (odczyt z miernika przez serwer)") }, today: store.today() });
     if (cmd === "scan.attach") return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Skany dodaje się przez wysłanie pliku") }, today: store.today() });
     // nowe konto w trybie FIRMOWYM tylko przez zaproszenie (/api/users/invite) albo z hasłem tymczasowym (/api/users)
     if (cmd === "user.save" && !(args.rec && args.rec.id)) return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Nowe konto dodaje się przez zaproszenie e-mail") }, today: store.today() });
@@ -838,6 +846,7 @@ const timers = [
 function shutdown(sig) {
   log("INFO", `Zatrzymywanie (${sig})…`);
   timers.forEach(clearInterval);
+  try { scaleRoutes.stop(); } catch (e) { /* łącznik wagi */ }
   for (const c of clients) { try { c.end(); } catch (e) {} }
   server.close(() => { store.close(); process.exit(0); });
   setTimeout(() => { store.close(); process.exit(0); }, 3000).unref();

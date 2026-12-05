@@ -688,6 +688,7 @@
     { id: "kwit", label: N_("Kwit produkcji dnia"), icon: "receipt" },
     { id: "mm", label: N_("MM"), icon: "swap" },
     { id: "transport", label: N_("Transport"), icon: "truck" },
+    { id: "wagi", label: N_("Waga i kwity wagowe"), icon: "scale", perm: "weigh.run" },
     { id: "planer", label: N_("Planer zakupów"), icon: "calendar", perm: "report.view" },
     { id: "zamowienia", label: N_("Generator dokumentów"), icon: "file", perm: "report.view" },
     { group: N_("Plac i kolej") },

@@ -285,6 +285,8 @@
     if (RIW.Eudr) RIW.Eudr.sample(s, today);
     // zamówienia i zlecenia — dwa dokumenty przykładowe (oznaczone)
     if (RIW.Orders) RIW.Orders.sample(s, today);
+    // wagi — kwit zamknięty i pojazd czekający na drugie ważenie (symulator, oznaczone)
+    if (RIW.Weigh) RIW.Weigh.sample(s, today);
     s.meta.createdAt = new Date().toISOString();
     s.meta.lastMonthCheck = RIW.Dates.ym(today);
     s.meta.sample = true;

@@ -8,7 +8,8 @@
 - výrobu štěpky;
 - prodej, převody mezi sklady a dopravu (silniční i železniční);
 - soulad s nařízením EU o odlesňování (**EUDR**);
-- vystavování obchodních dokladů na hlavičkovém papíře.
+- vystavování obchodních dokladů na hlavičkovém papíře;
+- vážení vozidel na mostové váze s kamerami a vážními lístky.
 
 Jeden program nahrazuje tabulky, papírové lístky a ruční přehledy. Všechny sklady pracují s jedním společným zdrojem dat.
 
@@ -30,6 +31,7 @@ Jeden program nahrazuje tabulky, papírové lístky a ruční přehledy. Všechn
 | **Skládka a železnice** | plán hromad na skládce, harmonogram vlaků, simulace a realizace nakládky, panel obsluhy nakladače (telefon) |
 | **EUDR — surové dřevo** | registr dávek s původem a GPS, dokumentace, náležitá péče ve 3 krocích, registr DDS a napojení na systém TRACES Evropské komise (test i produkce), interní audit, školení zaměstnanců |
 | **Generátor dokumentů** | nákupní objednávky, zakázky na služby (doprava, štěpkování, lesnické služby) a doklady WZ a PZ na hlavičkovém papíře ResInvest — tisk A4 nebo PDF, šablony, stavy, plnění z dodávek |
+| **Váha a vážní lístky** | údaj hmotnosti z vyhodnocovací jednotky mostové váhy **RHEWA 82c**, kamera registračních značek a kamera nákladu na návěsu (fotografie při každém vážení), vážní lístek (vjezd / výjezd, brutto, tára, netto), doklad PZ / WZ s tonáží z váhy |
 | **Doklady a skeny** | fotografie a skeny lístků, faktur a dokladů u operací, uložení ve složce serveru se zálohou |
 | **Komunikace** | e-mailová oznámení, pozvánky pro nové zaměstnance, obnova hesla |
 
@@ -47,12 +49,13 @@ Jeden program nahrazuje tabulky, papírové lístky a ruční přehledy. Všechn
 3. **Soulad s EUDR** — připravenost na povinnosti od **30. 12. 2026**: sledovatelnost dávek, dokumentace, DDS.
 4. **Kontrola marží a nákladů** — výsledek operace, doprava a vedlejší náklady na jednom místě.
 5. **Profesionální doklady** — objednávky, zakázky, WZ a PZ na hlavičkovém papíře v jednotném vzhledu.
+6. **Spolehlivá tonáž** — hmotnost přímo z váhy, fotografie vozidla a nákladu při každém vážení, bez přepisování lístků.
 
 ## Stav prací a další kroky
 
 - **Hotovo** — výše popsané moduly; program je automaticky ověřován více než 900 testy (logika, server, prohlížeč, telefon).
-- **V realizaci: modul Váhy a vážní lístky**:
-  - napojení na vyhodnocovací jednotku mostové váhy **RHEWA 82c**;
+- **Nové: modul Váha a vážní lístky** — hotový v programu:
+  - napojení na vyhodnocovací jednotku mostové váhy **RHEWA 82c** (síť nebo kabel RS-232);
   - kamera čtoucí registrační značky vozidel;
   - kamera zobrazující shora materiál na návěsu;
   - vážní lístek (vážení při vjezdu / výjezdu, netto) navázaný na příjem nebo výdej.
@@ -60,5 +63,6 @@ Jeden program nahrazuje tabulky, papírové lístky a ruční přehledy. Všechn
   1. instalace na firemní server s PostgreSQL a certifikátem HTTPS;
   2. nastavení e-mailu;
   3. import dat a školení zaměstnanců;
-  4. účet v systému EUDR (TRACES) — nejprve testovací, poté produkční.
+  4. účet v systému EUDR (TRACES) — nejprve testovací, poté produkční;
+  5. připojení jednotky RHEWA 82c a kamer u váhy — formát dat jednotky dohodnout se servisem RHEWA, zkoušky na místě.
 - **K rozhodnutí** — zadávání dat hlasem (pilotní provoz na 2–3 pracovištích).
