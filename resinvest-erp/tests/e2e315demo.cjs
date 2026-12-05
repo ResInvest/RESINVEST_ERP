@@ -87,6 +87,8 @@ const watch = page => { page.on("pageerror", e => errors.push(e.message)); page.
     check("Edytor stanów początkowych w wersji demo: RiC Rokitki zrębka towar 75,5 MP", rok === 75.5, rok);
     // po przeładowaniu dane demo zostają, dane trybu lokalnego nadal nietknięte
     await page.reload(); await page.waitForSelector("#nav .nav-item, #login-form", { timeout: 10000 });
+    // sesja (sessionStorage) dużego pliku lokalnego bywa czyszczona przez Chromium przy przeładowaniu — wtedy ponowne logowanie
+    if (await page.$("#login-form")) { await page.fill("#lg-login", "magazyn@resinvest.group"); await page.fill("#lg-pass", "demo1234"); await page.click("#lg-submit"); await page.waitForSelector("#nav .nav-item", { timeout: 20000 }); }
     check("Dane wersji demo zachowane po przeładowaniu; dane trybu lokalnego bez zmian",
       (await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("riw.demo315.v3.state")); return s.operations.length; })) === n0 + 1
       && (await page.evaluate(() => localStorage.getItem("riw.v3.state"))) === "ZNACZNIK-DANYCH-LOKALNYCH");
