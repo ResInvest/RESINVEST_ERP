@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — warstwa S: plac składowy zrębki (silnik)
+   ResInvest ERP — warstwa S: plac składowy zrębki (silnik)
 
    Wizualizacja placu na pulpicie: zdjęcie placu z oznaczeniami
      * pryzma przeznaczona na pociąg (obszar zielony — np. „Pryzma Fortum”),

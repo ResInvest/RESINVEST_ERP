@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.2 — warstwa A0: logowanie w trybie lokalnym (jedno stanowisko)
+   ResInvest ERP — warstwa A0: logowanie w trybie lokalnym (jedno stanowisko)
 
    * Hasła: PBKDF2-SHA256 (Web Crypto; awaryjnie implementacja JS), sól 16 B,
      120 000 iteracji. Hasła nigdy nie są zapisywane ani logowane jawnie.

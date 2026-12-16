@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.18 — kamery przy wadze
+   ResInvest ERP Serwer — kamery przy wadze
 
    * kamera numerów rejestracyjnych (ANPR / LPR) — CAMERA_PLATE_URL: adres zdjęcia JPEG (np. ISAPI …/picture, CGI snapshot),
      odczyt numeru: kamera wysyła zdarzenie na /api/scale/anpr?token=… (XML / JSON / tekst — pole licensePlate,

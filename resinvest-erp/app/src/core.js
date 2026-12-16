@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.0 — warstwa A: rdzeń interfejsu
+   ResInvest ERP — warstwa A: rdzeń interfejsu
    * narzędzia DOM, ikony, powiadomienia, okna,
    * Store — jeden interfejs danych dla dwóch trybów pracy:
        lokalny  (plik HTML, dane w przeglądarce, jedno stanowisko),
@@ -424,7 +424,7 @@
       if (!s) {
         // pierwsze uruchomienie: czysta baza (administrator, magazyny, katalog produktów); dane przykładowe tylko na życzenie
         const st = this.startup();
-        s = sample ? R.Seed.build(App.today()) : R.Seed.minimal({ email: st.adminEmail, name: st.adminName, today: App.today(), allowSelfRegistration: st.allowSelfRegistration !== false });
+        s = sample ? R.Seed.sample(App.today()) : R.Seed.minimal({ email: st.adminEmail, name: st.adminName, today: App.today(), allowSelfRegistration: st.allowSelfRegistration !== false });
         if (sample && root.RIW_CONFIG && root.RIW_CONFIG.landing) s.config.allowSelfRegistration = true;      // 3.15: demo ver. 2 — „Utwórz konto” na ekranie startowym
         fresh = !sample;
       }
@@ -703,6 +703,7 @@
     { id: "dokumenty", label: N_("Dokumenty"), icon: "file" },
     { id: "historia", label: N_("Historia"), icon: "clock" },
     { id: "raporty", label: N_("Raporty"), icon: "chart" },
+    { id: "raportric", label: N_("Raport grupy RiC PL"), icon: "chart", perm: "report.view" },
     { id: "inwentaryzacja", label: N_("Inwentaryzacja"), icon: "clipboard" },
     { group: N_("Kartoteki") },
     { id: "flota", label: N_("Flota"), icon: "truck" },

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.18 — łącznik miernika wagi (bez dodatkowych bibliotek)
+   ResInvest ERP Serwer — łącznik miernika wagi (bez dodatkowych bibliotek)
 
    Tryby (SCALE_MODE w <dane>/server.env):
      tcp     — karta Ethernet miernika RHEWA (interfejs 1) albo konwerter RS-232 → Ethernet (np. serwer portów szeregowych):

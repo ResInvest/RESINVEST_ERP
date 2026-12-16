@@ -26,7 +26,7 @@ const ASSETS = join(ROOT, "app", "assets", EDITION === "premium" ? "premium" : "
 /** Kolejność ładowania warstw (zależności: i18n + słowniki → silnik → usługa → interfejs). */
 export const DICTS = readdirSync(SRC).filter(f => /^i18n\.d\d+\.js$/.test(f)).sort();
 // intro.js jako pierwszy — buforowanie filmu rusza, zanim przeglądarka przeczyta resztę programu
-export const SCRIPTS = ["intro.js", "i18n.js", ...DICTS, "engine.js", "planner.js", "trade.js", "fleetrep.js", "notify.js", "opening.js", "yard.js", "yardplan.js", "eudr-content.js", "eudr.js", "orders.js", "weigh.js", "service.js", "seed.js", "pdf.js", "office.js", "auth.js", "core.js", "form.js", "quick.js", "views.js", "dashboard.js", "admin.js", "scans.js", "planner-view.js", "notify-view.js", "opening-view.js", "yard-view.js", "yardplan-view.js", "landing-view.js", "eudr-view.js", "orders-view.js", "weigh-view.js"];
+export const SCRIPTS = ["intro.js", "i18n.js", ...DICTS, "engine.js", "planner.js", "trade.js", "fleetrep.js", "notify.js", "opening.js", "yard.js", "yardplan.js", "eudr-content.js", "eudr.js", "orders.js", "weigh.js", "service.js", "seed.js", "seed-rich.js", "ceereport.js", "pdf.js", "office.js", "auth.js", "core.js", "form.js", "quick.js", "views.js", "dashboard.js", "admin.js", "scans.js", "planner-view.js", "notify-view.js", "opening-view.js", "yard-view.js", "yardplan-view.js", "landing-view.js", "eudr-view.js", "orders-view.js", "weigh-view.js", "cee-view.js"];
 
 const read = f => readFileSync(join(SRC, f), "utf8");
 for (const f of SCRIPTS.concat(["styles.css"])) {
@@ -98,10 +98,11 @@ export function loadConfig() {
     // i konta testowego, osobna przestrzeń danych przeglądarki (nie miesza się z trybem lokalnym ani z inną wersją)
     cfg.sampleData = true;
     cfg.startup = Object.assign({}, cfg.startup, { adminPassword: "" }); delete cfg.startup.testAdmin;
-    cfg.storageNs = EDITION === "demo2" ? "riw.demo2" : "riw.demo315";
+    // 1.0.0: demo ver. 2 — bogate dane (4 magazyny, 3 miesiące) w nowej przestrzeni (dawne dane demo zostają nietknięte)
+    cfg.storageNs = EDITION === "demo2" ? "riw.demo2v1" : "riw.demo315";
   }
   // 3.15: demo ver. 2 — ekran startowy z grafik (logowanie / zakładanie konta) i plac składowy na pulpicie
-  if (EDITION === "demo2") cfg.landing = true;
+  if (EDITION === "demo2") { cfg.landing = true; cfg.sampleRich = true; }
   cfg.defaultTheme = EDITION === "premium" ? "aurum" : "pearl";
   return cfg;
 }

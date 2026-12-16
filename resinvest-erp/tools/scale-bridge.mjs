@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* =========================================================================
-   ResInvest ERP 3.18 — łącznik wagi: komputer przy wadze → serwer firmy
+   ResInvest ERP — łącznik wagi: komputer przy wadze → serwer firmy
 
    Gdy miernik (RHEWA 82c, RS-232) jest podłączony do komputera w budce wagowej, a serwer stoi gdzie indziej, ten program
    czyta port COM (albo kartę Ethernet miernika) i przesyła każdy telegram na serwer (/api/scale/reading) z tokenem

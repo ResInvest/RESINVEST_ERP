@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.17 — warstwa Z: zamówienia zakupu i zlecenia usług (dokumenty na papierze firmowym)
+   ResInvest ERP — warstwa Z: zamówienia zakupu i zlecenia usług (dokumenty na papierze firmowym)
 
    Kolekcja stanu (zapis wierszami w bazie serwera — SQLite / PostgreSQL):
      state.orders   zamówienia (ZAM) i zlecenia (ZLC): kontrahent z kartoteki (albo nowy — dopisywany do kartoteki

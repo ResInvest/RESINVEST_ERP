@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — warstwa S: stany początkowe magazynów (silnik)
+   ResInvest ERP — warstwa S: stany początkowe magazynów (silnik)
 
    Edytor stanów początkowych: administrator wpisuje stan każdego produktu w magazynie
    (RiC Zabrze, RiC Brąszewice, RiC Rokitki i każdy inny aktywny magazyn) przy przenoszeniu

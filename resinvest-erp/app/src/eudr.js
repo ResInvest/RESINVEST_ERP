@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.16 — warstwa E: EUDR — drewno surowe (rozporządzenie (UE) 2023/1115 zmienione rozporządzeniem (UE) 2025/2650)
+   ResInvest ERP — warstwa E: EUDR — drewno surowe (rozporządzenie (UE) 2023/1115 zmienione rozporządzeniem (UE) 2025/2650)
 
    Kolekcje stanu (zapis wierszami w bazie serwera — SQLite / PostgreSQL, ta sama transakcja co reszta zmian):
      state.eudrLots       partie drewna surowego (własny identyfikator, pochodzenie, łańcuch: PZ → MM → produkcja → WZ),

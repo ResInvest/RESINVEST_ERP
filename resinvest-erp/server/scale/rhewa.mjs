@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.18 — miernik wagi RHEWA 82c (82comfort) i inne mierniki: podział strumienia na telegramy
+   ResInvest ERP Serwer — miernik wagi RHEWA 82c (82comfort) i inne mierniki: podział strumienia na telegramy
 
    Miernik wysyła dane przez interfejs RS-232 (albo kartę Ethernet na interfejsie 1) jako:
      * kwit (Druckbeleg) — kilka wierszy: „Nr. 1110 15.03.2018 14:18”, „Brutto 39840 kg”, „Tara 15220 kg”, „E Netto 24620 kg”;

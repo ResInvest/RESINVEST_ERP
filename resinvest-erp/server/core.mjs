@@ -46,6 +46,8 @@ export function loadEngine() {
   const R = require(src("engine.js"));
   const Service = require(src("service.js"));
   require(src("seed.js"));
+  require(src("seed-rich.js"));
+  require(src("ceereport.js"));
   const AuthLib = require(src("auth.js"));
   return { I18N, R, Service, AuthLib };
 }
@@ -185,6 +187,7 @@ export class Store {
     this.db.prepare("UPDATE outbox SET status = 'QUEUED' WHERE status = 'SENDING'").run();
     this.db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)").run(nowIso());
     this.db.prepare("INSERT INTO meta(key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(R.VERSION);
+    this.db.prepare("INSERT INTO meta(key, value) VALUES ('version_epoch', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
     this.state = null; this.integrity = { ok: true, notes: [] };
     this.load();
   }
@@ -197,7 +200,10 @@ export class Store {
     if (!has("state") || !this.db.prepare("SELECT 1 FROM state WHERE id = 1").get()) return null;   // nowa, pusta baza
     const prev = has("meta") ? ((this.db.prepare("SELECT value FROM meta WHERE key = 'app_version'").get() || {}).value || "") : "";
     if (prev === R.VERSION) return null;
-    const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+    // numeracja od 1.0.0 („epoka 2”): baza bez znacznika epoki pochodzi z dawnej linii 3.x — jest starsza od każdej wersji 1.x
+    const epoch = has("meta") ? ((this.db.prepare("SELECT value FROM meta WHERE key = 'version_epoch'").get() || {}).value || "") : "";
+    const norm = v => (!epoch && Number(String(v).split(".")[0]) >= 2) ? [0].concat(String(v).split(".").map(Number)) : String(v).split(".").map(Number);
+    const cmp = (a, b) => { const x = norm(a), y = String(b).split(".").map(Number); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
     if (prev && cmp(prev, R.VERSION) > 0) this.log("WARN", `Baza była używana przez nowszą wersję ${prev} (uruchomiona: ${R.VERSION}). Zalecany powrót do wersji ${prev}.`);
     const r = this.backup(`przed-aktualizacja-${(prev || "starsza").replace(/[^\w]/g, "_")}`);
     this.log("INFO", `Aktualizacja ${prev || "(wersja sprzed 3.9.1)"} → ${R.VERSION}: kopia bazy przed zmianami: ${r.name}`);

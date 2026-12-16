@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.0 — warstwa A (cd.): formularz „Nowa operacja” i korekta
+   ResInvest ERP — warstwa A (cd.): formularz „Nowa operacja” i korekta
    Formularz tylko zbiera dane i pokazuje plan z silnika (RIW.planOperation);
    zapis idzie wyłącznie przez Store.exec (komendy usługi) — w trybie
    lokalnym i serwerowym identycznie.

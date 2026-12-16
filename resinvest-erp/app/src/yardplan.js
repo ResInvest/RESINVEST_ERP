@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — warstwa S: plan placu, pryzmy biomasy, terminarz pociągów, symulacja i realizacja załadunku
+   ResInvest ERP — warstwa S: plan placu, pryzmy biomasy, terminarz pociągów, symulacja i realizacja załadunku
 
    Kolekcje stanu (zapis wierszami w bazie serwera — SQLite / PostgreSQL):
      state.yard       obiekty placu: pryzmy (kind "pile") i infrastruktura (tor, miejsce załadunku, droga, szlaban,

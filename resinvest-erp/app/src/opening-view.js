@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — Stany początkowe magazynów (ekran)
+   ResInvest ERP — Stany początkowe magazynów (ekran)
 
    Edytor dla administratora przy przenoszeniu danych do programu: magazyn (RiC Zabrze, RiC Brąszewice,
    RiC Rokitki i inne aktywne), data stanu, tabela produktów: stan początkowy (suma dokumentów BO),

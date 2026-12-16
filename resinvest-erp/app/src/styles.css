@@ -1469,7 +1469,8 @@ button.wh-chip.switchable:hover{border-color:var(--brand);box-shadow:0 0 0 3px v
 .scan-act{display:flex;gap:6px;flex-shrink:0}
 .scan-pending{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
 .scan-pending li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-@media (max-width:640px){.scan-list{grid-template-columns:minmax(0,1fr)}.scan-add .field{min-width:0;width:100%}}
+@media (max-width:640px){.scan-list{grid-template-columns:minmax(0,1fr)}.scan-add .field{min-width:0;width:100%}
+  .scan-item{flex-wrap:wrap}.scan-meta{flex-basis:calc(100% - 74px)}.scan-act{flex-basis:100%;flex-wrap:wrap;justify-content:flex-end}}
 
 /* 3.15: wersja demonstracyjna — pasek informacyjny nad treścią strony */
 .demo-ribbon{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap;margin:var(--s3) var(--s5) 0;padding:var(--s2) var(--s4);
@@ -1755,3 +1756,12 @@ tr.ynext-row td:first-child{box-shadow:inset 4px 0 0 #22C55E} tr.ybest td{backgr
 .badge.wg-st-OPEN{background:var(--info-soft);color:var(--info)}.badge.wg-st-CLOSED{background:var(--ok-soft);color:var(--ok)}.badge.wg-st-CANCELLED{background:var(--err-soft);color:var(--err)}
 @media (max-width:900px){.wg-station{grid-template-columns:1fr}.wg-net{grid-template-columns:repeat(3,minmax(0,1fr))}.wg-net div:last-child{grid-column:1/-1}}
 @media (max-width:560px){.wg-cams{grid-template-columns:1fr}.wg-kgline span{font-size:46px}.wg-pad{padding:var(--s3) var(--s4)}.wg-actions .btn{flex:1 1 auto}}
+/* 1.0.0: raport grupy RiC PL — sekcje układu grupy (zakup / produkcja / sprzedaż) */
+.cee-full th{font-size:11px;white-space:normal;min-width:110px;vertical-align:bottom;line-height:1.25}
+.cee-full th.cee-sec{font-size:12px;letter-spacing:.04em;font-weight:700;min-width:0}
+.cee-full th.cee-p,.cee-full td.cee-p{background:rgba(255,192,0,.16)}
+.cee-full th.cee-r{background:rgba(91,155,213,.18)}
+.cee-full th.cee-s{background:rgba(112,173,71,.18)}
+.cee-full td{font-size:12px}
+@media print{.cee-full th.cee-p,.cee-full th.cee-r,.cee-full th.cee-s{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.scan-printall{display:flex;justify-content:flex-end;margin:6px 0 8px}

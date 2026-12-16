@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.16 — trasy HTTP modułu EUDR:
+   ResInvest ERP Serwer — trasy HTTP modułu EUDR:
      POST /api/eudr/files            plik dokumentu EUDR (surowa treść; nowy dokument albo nowa wersja istniejącego)
      GET  /api/eudr/files            podgląd / pobranie pliku (wersja v; domyślnie ostatnia)
      GET  /api/eudr/traces/info      konfiguracja środowisk systemu EUDR (bez wartości kluczy)

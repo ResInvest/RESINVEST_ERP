@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.18 — Waga i kwity wagowe (ekran)
+   ResInvest ERP — Waga i kwity wagowe (ekran)
 
    Stanowisko wagowe: masa na żywo z miernika (RHEWA 82c przez serwer: /api/scale/live), spoczynek / ruch / brak połączenia,
    podgląd dwóch kamer (numery rejestracyjne — z odczytanym numerem; ładunek na naczepie z góry), formularz pojazdu,

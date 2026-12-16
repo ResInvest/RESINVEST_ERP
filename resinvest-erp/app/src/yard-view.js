@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — Plac składowy na pulpicie (wizualizacja)
+   ResInvest ERP — Plac składowy na pulpicie (wizualizacja)
 
    Zdjęcie placu (osadzone w programie: RIW_IMG.yard) z warstwą oznaczeń SVG:
      zielony obszar — pryzma przeznaczona na pociąg (wypełnienie = ilość przygotowana pod załadunek),

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.16 — EUDR: treści szkoleń, bazy wiedzy i scenariuszy ćwiczeń (język polski).
+   ResInvest ERP — EUDR: treści szkoleń, bazy wiedzy i scenariuszy ćwiczeń (język polski).
    Treści mają charakter szkoleniowy i wewnętrzny — nie są poradą prawną ani oficjalnym materiałem Komisji Europejskiej.
    Ukończenie szkolenia potwierdza wyłącznie firma (wewnętrznie) — to nie jest certyfikat Komisji Europejskiej.
    Wszystkie dane w przykładach i ćwiczeniach są fikcyjne i nie identyfikują rzeczywistych dostawców ani transakcji.

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — ekran startowy wersji demonstracyjnej 2 (logowanie / zakładanie konta)
+   ResInvest ERP — ekran startowy wersji demonstracyjnej 2 (logowanie / zakładanie konta)
 
    Gdy program ma osadzoną grafikę ekranu startowego (RIW_IMG.login — tylko edycja „demo2”), ekran logowania
    to wyłącznie ta grafika. Przyciski narysowane na grafice są aktywne: „Zaloguj się” i „Zarejestruj się /

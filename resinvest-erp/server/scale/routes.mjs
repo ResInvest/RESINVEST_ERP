@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.18 — trasy HTTP modułu Wagi i kwity wagowe
+   ResInvest ERP Serwer — trasy HTTP modułu Wagi i kwity wagowe
 
    Bez sesji (urządzenia; token SCALE_TOKEN / ANPR_TOKEN z server.env, porównanie w stałym czasie):
      POST /api/scale/reading?token=…&scaleId=S1   odczyt od łącznika przy wadze (tools/scale-bridge.mjs): telegram albo { kg, stable }

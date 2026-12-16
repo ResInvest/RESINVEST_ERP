@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* =========================================================================
-   ResInvest ERP 3.14 — pliki wariantu instalacji (firma / gmail / otwarta).
+   ResInvest ERP — pliki wariantu instalacji (firma / gmail / otwarta).
    Użycie:  node tools/make-edition.mjs <id> [--out <katalog>]
    Wejście: installer/editions/<id>.json, config/app.config.json, config/server.config.json, .env.example
    Wyjście (domyślnie installer/build/<id>/):

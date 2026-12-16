@@ -1,5 +1,5 @@
 ﻿; =========================================================================
-;  ResInvest ERP 3.15 · instalator Windows (Inno Setup 7; zgodny z Inno Setup 6.3+)
+;  ResInvest ERP · instalator Windows (Inno Setup 7; zgodny z Inno Setup 6.3+)
 ;  Kodowanie pliku: UTF-8 z BOM (wymagane dla polskich i czeskich znaków — Inno Setup 7
 ;  przerywa kompilację przy bajtach niezgodnych ze stroną kodową pliku).
 ;
@@ -40,7 +40,7 @@
 #include AddBackslash(SourcePath) + "build\" + EditionId + "\edition.iss"
 
 #define AppName "ResInvest ERP"
-#define AppVersion "3.18.0"
+#define AppVersion "1.0.0"
 #define AppPublisher "ResInvest Commodities"
 #define AppURL "http://localhost:8080/"
 #define ServerPort "8080"
@@ -357,6 +357,10 @@ Type: files; Name: "{commonstartup}\ResInvest ERP (server) — open in browser.l
 [UninstallDelete]
 Type: files; Name: "{app}\ResInvest ERP (serwer).url"
 
+[Registry]
+; numeracja wersji od 1.0.0 (epoka 2) — odróżnia nową linię od dawnej 3.x przy kontroli instalacji starszej wersji
+Root: HKA; Subkey: "Software\ResInvestERP"; ValueType: dword; ValueName: "VersionEpoch"; ValueData: "2"; Flags: uninsdeletekey
+
 [Code]
 { Aktualizacja w miejscu (ten sam AppId): dane C:\ProgramData\ResInvestERP, server.env i config\server.config.json
   zostają bez zmian. Przed podmianą plików: blokada instalacji starszej wersji, zatrzymanie serwera, kopia bazy.
@@ -390,12 +394,22 @@ begin
   end;
 end;
 
+{ Numeracja od 1.0.0 (epoka 2). Instalacja bez znacznika epoki to dawna linia 3.x: starsza niż każda wersja 1.x }
+function NormVersion(V: String): String;
+var E: Cardinal; S: String;
+begin
+  Result := V; S := V;
+  if RegQueryDWordValue(HKLM, 'Software\ResInvestERP', 'VersionEpoch', E) then Exit;
+  if RegQueryDWordValue(HKCU, 'Software\ResInvestERP', 'VersionEpoch', E) then Exit;
+  if VersionPart(S) >= 2 then Result := '0.' + V;
+end;
+
 function InitializeSetup(): Boolean;
 var Old: String;
 begin
   Result := True;
   Old := InstalledVersion();
-  if (Old <> '') and (CompareVersions(Old, '{#AppVersion}') > 0) and (ExpandConstant('{param:ALLOWDOWNGRADE|0}') <> '1') then begin
+  if (Old <> '') and (CompareVersions(NormVersion(Old), '{#AppVersion}') > 0) and (ExpandConstant('{param:ALLOWDOWNGRADE|0}') <> '1') then begin
     SuppressibleMsgBox(FmtMessage(CustomMessage('Downgrade'), [Old, '{#AppVersion}']), mbCriticalError, MB_OK, IDOK);
     Result := False;
   end;

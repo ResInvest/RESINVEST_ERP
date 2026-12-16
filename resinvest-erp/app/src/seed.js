@@ -356,5 +356,5 @@
     return s;
   }
 
-  RIW.Seed = { build, draftOf, minimal, WAREHOUSES, ADMIN_EMAIL };
+  RIW.Seed = { build, draftOf, minimal, base, sampleYard, WAREHOUSES, ADMIN_EMAIL };
 })(typeof globalThis !== "undefined" ? globalThis : this);

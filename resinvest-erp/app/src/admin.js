@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.2 — kartoteki (produkty, kontrahenci, magazyny),
+   ResInvest ERP — kartoteki (produkty, kontrahenci, magazyny),
    użytkownicy (zaproszenia, statusy, magazyny), role i uprawnienia,
    dziennik audytu, mój profil, administracja (kopie, konfiguracja dostępu,
    preferencje, narzędzia trybu lokalnego).

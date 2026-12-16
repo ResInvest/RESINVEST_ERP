@@ -12,7 +12,7 @@ const URL = "file://" + path.join(path.resolve(__dirname, ".."), "ResInvest_ERP_
 const results = [], errors = [];
 const check = (name, cond, detail) => { results.push(!!cond); console.log(`${cond ? "✔" : "✘"} ${name}${!cond && detail !== undefined ? "  → " + JSON.stringify(detail) : ""}`); };
 const watch = page => { page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); }); };
-const init = () => { try { sessionStorage.setItem("riw.today", "2026-09-23"); localStorage.setItem("riw.demo2.lang", "pl"); localStorage.setItem("riw.demo2.intro", "0"); } catch (e) {} };
+const init = () => { try { sessionStorage.setItem("riw.today", "2026-09-23"); sessionStorage.setItem("riw.sample", "base"); localStorage.setItem("riw.demo2v1.lang", "pl"); localStorage.setItem("riw.demo2v1.intro", "0"); } catch (e) {} };
 const nb = s => String(s || "").replace(/[  ]/g, " ").replace(/\s+/g, " ").trim();
 async function login(page) {
   await page.goto(URL); await page.waitForSelector("#landing", { timeout: 20000 });

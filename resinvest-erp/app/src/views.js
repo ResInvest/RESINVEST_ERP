@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.0 — warstwa A (cd.): ekrany modułów, szczegóły dokumentu,
+   ResInvest ERP — warstwa A (cd.): ekrany modułów, szczegóły dokumentu,
    anulowanie, raporty, kwit produkcji dnia, wykresy, druk i PDF.
    Wszystkie liczby pochodzą z silnika (RIW.Reports / RIW.Stock) — pulpit,
    raport, PDF, stany i historia korzystają z tych samych funkcji.
@@ -824,7 +824,7 @@
         rows.filter(d => d.status !== "CANCELLED" && d.stockQty != null && d.productId).forEach(d => { const u = App.product(d.productId).unit; perUnit[u] = R.rq((perUnit[u] || 0) + qOf(d)); });
         const value = rows.filter(d => d.status !== "CANCELLED").reduce((a, d) => a + (d.value || 0), 0);
         return `<div class="page-head"><div class="titles"><h2>${th(cfg.title)}</h2><p>${th(cfg.desc)}</p></div>
-            <div class="actions">${(cfg.buttons || []).filter(() => App.can("op.create")).map(b => `<a class="btn ${b.primary ? "primary" : ""}" href="${b.href}">${ic("plus", 15)} ${th(b.label)}</a>`).join("")}<button class="btn" type="button" id="reg-csv">${ic("dl", 15)} CSV</button><button class="btn" type="button" id="reg-xlsx">${ic("dl", 15)} XLSX</button>${rows.length ? `<button class="btn" type="button" data-pdf="reg">${ic("pdf", 15)} PDF</button>${mailButton("reg")}` : ""}</div></div>
+            <div class="actions">${(cfg.buttons || []).filter(() => App.can("op.create")).map(b => `<a class="btn ${b.primary ? "primary" : ""}" href="${b.href}">${ic("plus", 15)} ${th(b.label)}</a>`).join("")}<button class="btn" type="button" id="reg-csv">${ic("dl", 15)} CSV</button><button class="btn" type="button" id="reg-xlsx">${ic("dl", 15)} XLSX</button>${rows.length ? `<button class="btn" type="button" data-print="reg">${ic("print", 15)} ${th("Drukuj")}</button><button class="btn" type="button" data-pdf="reg">${ic("pdf", 15)} PDF</button>${mailButton("reg")}` : ""}</div></div>
           ${cfg.pre ? cfg.pre() : ""}
           <div class="card"><div class="toolbar">
             ${cfg.typeOptions ? `<div class="field"><label for="r-type">${th("Typ")}</label><select class="ctrl" id="r-type"><option value="">${th("Wszystkie")}</option>${typeOpts.map(([v, l]) => `<option value="${v}" ${f.type === v ? "selected" : ""}>${esc(v)} — ${th(l)}</option>`).join("")}</select></div>` : ""}
@@ -863,6 +863,7 @@
             blocks: [{ type: "table", size: 7.5, columns: [{ label: t("Nr dokumentu"), w: 1.6 }, { label: t("Typ"), w: 0.6 }, { label: t("Data"), w: 0.9 }, { label: t("Treść"), w: 3 }, { label: t("Ilość"), w: 1.2, align: "right" }, { label: t("Wartość"), w: 1.2, align: "right" }, { label: t("Kontrahent"), w: 2 }, { label: t("Status"), w: 1 }],
               rows: rows.map(d => [d.no, d.type, Dates.pl(d.date), docContent(d), d.qty != null ? `${fmtQ(d.qty)} ${Units.label(d.unit)}` : "—", d.value ? money(d.value) : "—", d.partner || "", statusText(d.deleted ? "DELETED" : d.status)]) }] };
         };
+        const rpr = $('[data-print="reg"]', page); if (rpr) rpr.onclick = () => Printer.print(regModel(), "RAP");
         const rp = $('[data-pdf="reg"]', page); if (rp) rp.onclick = () => Printer.pdf(regModel(), "RAP", `${cfg.id}_${f.ym || App.today()}`);
         const rm = $('[data-mail="reg"]', page); if (rm) rm.onclick = () => Printer.mail(regModel(), "RAP", `${cfg.id}_${f.ym || App.today()}`);
         $$("[data-view]", page).forEach(b => b.onclick = () => DocPreview.open(rows[+b.dataset.view]));
@@ -1054,7 +1055,7 @@
       const blocks = whs.filter(Boolean).map(wh => block(wh.name, Stock.byProduct(S, wh.id, f.to || null), wh.id)).join("") + (f.scope === "all" ? block(t("Razem firma (wszystkie magazyny)"), Stock.byProduct(S, null, f.to || null), null) : "");
       return `<div class="page-head"><div class="titles"><h2>${th("Stany magazynowe")}</h2>
           <p>${esc(t("Stan w jednostce magazynowej produktu: drewno m³, zrębka MP, PKS i łupina nerkowca t. Masa (≈ t) i energia (≈ GJ, 1 t = {gj} GJ) są orientacyjne — nie zastępują wagi rzeczywistej.", { gj: fmt(cfg.t_gj, 1) }))}</p></div>
-          <div class="actions"><button class="btn" type="button" id="stock-csv">${ic("dl", 15)} ${th("Eksport CSV")}</button></div></div>
+          <div class="actions"><button class="btn" type="button" id="stock-print">${ic("print", 15)} ${th("Drukuj")}</button><button class="btn" type="button" id="stock-csv">${ic("dl", 15)} ${th("Eksport CSV")}</button></div></div>
         <div class="card"><div class="toolbar">
           <div class="field"><label for="st-to">${th("Stan na dzień")}</label><input class="ctrl" type="date" id="st-to" value="${esc(f.to)}" max="${esc(App.today())}"></div>
           <div class="field"><label for="st-scope">${th("Magazyn")}</label><select class="ctrl" id="st-scope"><option value="active" ${f.scope === "active" ? "selected" : ""}>${esc(t("Aktywny ({w})", { w: App.wh().name }))}</option>${S.warehouses.map(w => `<option value="${w.id}" ${f.scope === w.id ? "selected" : ""}>${esc(w.name)}</option>`).join("")}<option value="all" ${f.scope === "all" ? "selected" : ""}>${th("Wszystkie + razem firma")}</option></select></div>
@@ -1067,6 +1068,20 @@
       $("#st-scope", page).onchange = e => { f.scope = e.target.value; App.render(); };
       $("#st-clear", page).onclick = () => { f.to = ""; App.render(); };
       $$("[data-card]", page).forEach(tr => tr.onclick = () => { const [w, p] = tr.dataset.card.split("|"); this.card(w, p); });
+      // wydruk stanów: magazyny dostępne dla użytkownika, stan na dzień z filtra
+      $("#stock-print", page).onclick = () => {
+        const S = Store.state, acc = R.whAccess(App.user()), blocks = [], day = f.to || App.today();
+        for (const wh of S.warehouses.filter(w => !acc || acc.includes(w.id))) {
+          const rows = [];
+          for (const [pid, q] of Stock.byProduct(S, wh.id, f.to || null)) {
+            const p = App.product(pid); if (!p || Math.abs(q) < R.EPS) continue;
+            const o = Units.orient(q, p, S.config);
+            rows.push([p.code, p.name, fmtQ(q), Units.label(p.unit), fmtQ(o.t), fmtQ(o.gj)]);
+          }
+          blocks.push({ type: "h", text: wh.name }, { type: "table", size: 8, columns: [{ label: t("Kod"), w: 0.8 }, { label: t("Produkt"), w: 3 }, { label: t("Ilość"), w: 1.2, align: "right" }, { label: t("Jednostka magazynowa"), w: 1 }, { label: t("Masa orientacyjna t"), w: 1.2, align: "right" }, { label: t("Energia orientacyjna GJ"), w: 1.2, align: "right" }], rows });
+        }
+        Printer.print({ title: t("Stany magazynowe"), subtitle: t("Stan na dzień {d}", { d: Dates.pl(day) }), rangeText: day, whText: acc ? acc.map(id => App.whName(id)).join(", ") : t("wszystkie magazyny"), meta: [[t("Stan na dzień"), Dates.pl(day)]], blocks }, "RAP");
+      };
       $("#stock-csv", page).onclick = () => {
         const S = Store.state, rows = [];
         for (const wh of S.warehouses) for (const [pid, q] of Stock.byProduct(S, wh.id, f.to || null)) {
@@ -1536,7 +1551,7 @@
           <div class="field"><label for="fr-period">${th("Okres")}</label><select class="ctrl" id="fr-period">${Object.entries(R.FleetReports.PERIODS).map(([k, l]) => `<option value="${k}" ${f.period === k ? "selected" : ""}>${th(l)}</option>`).join("")}</select></div>
           <div class="field"><label for="fr-date">${th("Dzień w okresie")}</label><input class="ctrl" type="date" id="fr-date" value="${esc(f.date)}"></div>
           <div class="field"><label for="fr-view">${th("Raport")}</label><select class="ctrl" id="fr-view">${Object.entries(FLEET_REPORT_VIEWS).map(([k, l]) => `<option value="${k}" ${f.view === k ? "selected" : ""}>${th(l)}</option>`).join("")}</select></div>
-          <div class="row wrap" style="align-self:end"><button class="btn" type="button" id="fr-csv">${ic("dl", 15)} CSV</button><button class="btn" type="button" id="fr-xlsx">${ic("dl", 15)} XLSX</button><button class="btn" type="button" id="fr-pdf">${ic("pdf", 15)} PDF</button></div></div>
+          <div class="row wrap" style="align-self:end"><button class="btn" type="button" id="fr-csv">${ic("dl", 15)} CSV</button><button class="btn" type="button" id="fr-xlsx">${ic("dl", 15)} XLSX</button><button class="btn" type="button" id="fr-print">${ic("print", 15)} ${th("Drukuj")}</button><button class="btn" type="button" id="fr-pdf">${ic("pdf", 15)} PDF</button></div></div>
         <p class="help" id="fr-range"><b>${esc(d.title)}</b> · ${esc(d.range)}${f.view === "runs" || f.view === "vehicles" ? " · " + esc(t("zapełnienie = MP w kursie ÷ pojemność pojazdu (długość × szerokość × wysokość)")) : ""}</p>
         ${d.rows.length ? `<table class="tbl" id="fleet-rep"><thead><tr>${d.cols.map((c, i) => `<th class="${d.num.includes(i) ? "r" : ""}">${esc(c)}</th>`).join("")}</tr></thead><tbody>
           ${d.rows.map(r => `<tr class="${fillCls(r)}">${r.map(cell).join("")}</tr>`).join("")}</tbody>
@@ -1555,11 +1570,13 @@
       const base = () => `flota_${rf.view}_${rf.period}_${rep().rg.from}`;
       const fc = $("#fr-csv", page); if (fc) fc.onclick = () => { const d = rep(); download(`${base()}.csv`, toCSV(d.cols, d.rows.concat([d.foot]).map(r => r.map(v => typeof v === "number" ? csvNum(v) : v == null ? "" : v))), "text/csv;charset=utf-8"); };
       const fx = $("#fr-xlsx", page); if (fx) fx.onclick = () => { const d = rep(); xlsxTable(base(), d.title, d.cols, d.rows.concat([d.foot]), `${whTxt()} · ${d.range}`); };
-      const fp = $("#fr-pdf", page); if (fp) fp.onclick = () => { const d = rep();
-        Printer.pdf({ title: d.title, subtitle: `${whTxt()} · ${d.range}`, orientation: "landscape", rangeText: d.range, whText: whTxt(), headerRight: whTxt(), meta: [[t("Magazyn"), whTxt()], [t("Okres"), d.range]],
+      const frModel = () => { const d = rep();
+        return { title: d.title, subtitle: `${whTxt()} · ${d.range}`, orientation: "landscape", rangeText: d.range, whText: whTxt(), headerRight: whTxt(), meta: [[t("Magazyn"), whTxt()], [t("Okres"), d.range]],
           blocks: [{ type: "table", size: 7.5, columns: d.cols.map((c, i) => ({ label: c, w: d.num.includes(i) ? 1 : 1.6, align: d.num.includes(i) ? "right" : "left" })),
             rows: d.rows.map(r => r.map((v, i) => i === 0 && Dates.isISO(v) ? Dates.pl(v) : typeof v === "number" ? fmtQ(v) : v === "" || v == null ? "—" : String(v))),
-            foot: d.foot.map(v => typeof v === "number" ? fmtQ(v) : String(v == null ? "" : v)) }] }, "RAP", base()); };
+            foot: d.foot.map(v => typeof v === "number" ? fmtQ(v) : String(v == null ? "" : v)) }] }; };
+      const fp = $("#fr-pdf", page); if (fp) fp.onclick = () => Printer.pdf(frModel(), "RAP", base());
+      const fpr = $("#fr-print", page); if (fpr) fpr.onclick = () => Printer.print(frModel(), "RAP");
       const add = $("#fleet-add", page);
       if (add) add.onclick = () => { const tabs = this.tabsFor(this.scope()), tb = tabs.includes(App.tabs.fleet) ? App.tabs.fleet : tabs[0]; const d = FLEET_TABS[tb]; this.edit(d.kind, null, d.ext ? "external" : "own"); };
       $$("[data-edit]", page).forEach(b => b.onclick = () => { const [k, id] = b.dataset.edit.split("|"); this.edit(k, id); });

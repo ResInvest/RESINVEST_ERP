@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.15 — Plan placu, terminarz pociągów, symulacja i realizacja załadunku, panel operatora (ekrany)
+   ResInvest ERP — Plan placu, terminarz pociągów, symulacja i realizacja załadunku, panel operatora (ekrany)
 
    Ekrany (menu „Plac i kolej”):
      plac      — mapa 2D placu (metry, widok z góry): pryzmy i infrastruktura, przesuwanie / rozmiar / obrót (tryb edycji),

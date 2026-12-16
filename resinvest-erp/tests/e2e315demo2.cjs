@@ -3,7 +3,7 @@
      formularz logowania i rejestracji programu w oknie, druga grafika po przewinięciu, telefon bez przewijania w bok,
    * pulpit: plac składowy (zdjęcie placu + oznaczenia), liczby zgodne z silnikiem (R.Yard.stats),
      edycja układu: przeciągnięcie narożnika, ilość pod załadunek, zapis (audyt), przywrócenie układu domyślnego,
-   * osobne dane przeglądarki (riw.demo2.*) — wersja demo 1 i tryb lokalny nietknięte.
+   * osobne dane przeglądarki (riw.demo2v1.*) — wersja demo 1 i tryb lokalny nietknięte.
    Wymaga:  node tools/build.mjs --edition demo2        Uruchomienie:  node tests/e2e315demo2.cjs */
 "use strict";
 const path = require("path");
@@ -14,7 +14,7 @@ const URL = "file://" + path.join(ROOT, "ResInvest_ERP_Demo2.html");
 const results = [], errors = [];
 const check = (name, cond, detail) => { results.push(!!cond); console.log(`${cond ? "✔" : "✘"} ${name}${!cond && detail !== undefined ? "  → " + JSON.stringify(detail) : ""}`); };
 const watch = page => { page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); }); };
-const init = () => { try { sessionStorage.setItem("riw.today", "2026-09-23"); localStorage.setItem("riw.demo2.lang", "pl"); localStorage.setItem("riw.demo2.intro", "0");
+const init = () => { try { sessionStorage.setItem("riw.today", "2026-09-23"); localStorage.setItem("riw.demo2v1.lang", "pl"); localStorage.setItem("riw.demo2v1.intro", "0");
   if (!localStorage.getItem("riw.demo315.v3.state")) localStorage.setItem("riw.demo315.v3.state", "ZNACZNIK-DEMO-1"); } catch (e) {} };
 
 (async () => {
@@ -52,19 +52,28 @@ const init = () => { try { sessionStorage.setItem("riw.today", "2026-09-23"); lo
     await page.click("#yard-edit"); await page.waitForSelector("#yard-form");
     const h = await page.$('#yard-svg .y-h[data-k="train"][data-i="0"]'); await h.scrollIntoViewIfNeeded(); const bb = await h.boundingBox();
     await page.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await page.mouse.down(); await page.mouse.move(bb.x + bb.width / 2 + 40, bb.y + bb.height / 2 + 20, { steps: 5 }); await page.mouse.up();
-    await page.fill("#yd-res", "1500"); await page.dispatchEvent("#yd-res", "input");
+    const RES = Math.max(1, Math.min(1500, Math.floor(ui.st.stock / 2)));   // ilość pod załadunek nie większa niż zrębka na placu
+    await page.fill("#yd-res", String(RES)); await page.dispatchEvent("#yd-res", "input");
     await page.click("#yd-save"); await page.waitForSelector("#yard-edit", { timeout: 5000 });
     const saved = await page.evaluate(() => ({ y: RIW_DEBUG.store.state.config.yard, st: RIW.Yard.stats(RIW_DEBUG.store.state), a: RIW_DEBUG.store.state.audit.slice(-1)[0], res: document.querySelector("#yard-reserved").textContent }));
-    check("Edycja układu: przesunięty narożnik i 1 500 MP pod załadunek zapisane (audyt)", saved.y && saved.y.train[0][0] > 255 && saved.y.reservedMP === 1500 && saved.st.reserved === 1500 && saved.a.entityId === "yard" && n(saved.res) === 1500, { t: saved.y && saved.y.train[0], r: saved.st.reserved });
+    check("Edycja układu: przesunięty narożnik i ilość pod załadunek zapisane (audyt)", saved.y && saved.y.train[0][0] > 255 && saved.y.reservedMP === RES && saved.st.reserved === RES && saved.a.entityId === "yard" && n(saved.res) === RES, { t: saved.y && saved.y.train[0], r: saved.st.reserved });
     // przeładowanie: dane z localStorage; sesja (sessionStorage) w pliku lokalnym bywa czyszczona przez Chromium — wtedy ponowne logowanie
     await page.reload(); await page.waitForFunction(() => !!document.querySelector("#yard-card, #landing"), null, { timeout: 20000 });
     if (await page.$("#landing")) { await page.click('.land-hero .land-hs[aria-label="Zaloguj się"] >> nth=1'); await page.fill("#lg-login", "magazyn@resinvest.group"); await page.fill("#lg-pass", "demo1234"); await page.click("#lg-submit"); }
     await page.waitForFunction(() => !!document.querySelector("#yard-card") && !!(window.RIW_DEBUG && RIW_DEBUG.store && RIW_DEBUG.store.state), null, { timeout: 20000 });
-    check("Układ placu zachowany po przeładowaniu", await page.evaluate(() => !!(RIW_DEBUG.store.state.config.yard && RIW_DEBUG.store.state.config.yard.reservedMP === 1500)));
+    check("Układ placu zachowany po przeładowaniu", await page.evaluate(() => !!(RIW_DEBUG.store.state.config.yard && RIW_DEBUG.store.state.config.yard.reservedMP > 0)));
     await page.click("#yard-edit"); await page.click("#yd-reset"); await page.click(".modal [data-yes]"); await page.waitForSelector("#yard-edit", { timeout: 5000 });
     check("Przywrócenie układu domyślnego", await page.evaluate(() => RIW_DEBUG.store.state.config.yard === undefined));
-    check("Osobne dane przeglądarki: riw.demo2.v3.state, dane wersji demo 1 nietknięte",
-      await page.evaluate(() => !!localStorage.getItem("riw.demo2.v3.state") && localStorage.getItem("riw.demo315.v3.state") === "ZNACZNIK-DEMO-1"));
+    // 1.0.0: bogata baza demonstracyjna — cztery magazyny RiC, 3 miesiące operacji, skany PZ/WZ, raport grupy RiC PL
+    const rich = await page.evaluate(() => { const s = RIW_DEBUG.store.state; return { wh: s.warehouses.map(w => w.name).sort(), ops: s.operations.length, scans: s.operations.reduce((a, o) => a + (o.scans || []).length, 0), from: s.operations.map(o => o.date).sort()[0] }; });
+    check("Bogata baza demo: RiC Zabrze, Brąszewice, Rokitki, Trzcianka; ≥ 300 operacji z 3 miesięcy; skany", rich.wh.join("|") === "RiC Brąszewice|RiC Rokitki|RiC Trzcianka|RiC Zabrze" && rich.ops >= 300 && rich.scans >= 200 && rich.from >= "2026-06-20", rich);
+    await page.evaluate(() => { location.hash = "#/raportric"; }); await page.waitForSelector("#cee-xlsx", { timeout: 10000 });
+    const cee = await page.evaluate(() => document.querySelectorAll("table tbody tr").length);
+    const dl = page.waitForEvent("download", { timeout: 15000 }); await page.click("#cee-xlsx"); const f = await dl;
+    check("Raport grupy RiC PL: tabela i plik XLSX w układzie wzoru", cee > 10 && /^RIC_PL_CEE_.*\.xlsx$/.test(f.suggestedFilename()), { cee, file: f.suggestedFilename() });
+    await page.evaluate(() => { location.hash = "#/pulpit"; }); await page.waitForSelector("#yard-card", { timeout: 10000 });
+    check("Osobne dane przeglądarki: riw.demo2v1.v3.state, dane wersji demo 1 nietknięte",
+      await page.evaluate(() => !!localStorage.getItem("riw.demo2v1.v3.state") && localStorage.getItem("riw.demo315.v3.state") === "ZNACZNIK-DEMO-1"));
     // telefon
     const c2 = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "pl-PL" });
     await c2.addInitScript(init);

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.8 — warstwa S: ewidencja obrotu (eksport CSV / XLSX)
+   ResInvest ERP — warstwa S: ewidencja obrotu (eksport CSV / XLSX)
 
    Jeden wiersz = jeden ruch towaru w transakcji (numer WZ):
      Zakup     — dostawca → magazyn (albo prosto do produkcji),

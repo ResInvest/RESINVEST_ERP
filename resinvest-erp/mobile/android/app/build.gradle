@@ -2,9 +2,10 @@
    Podpis: plik i hasła z zmiennych RIW_KEYSTORE / RIW_KEYSTORE_PASS / RIW_KEY_ALIAS / RIW_KEY_PASS (bez haseł w repozytorium). */
 plugins { id "com.android.application" }
 
-def ver = project.findProperty("riwVersion") ?: "3.15.0"
+def ver = project.findProperty("riwVersion") ?: "1.0.0"
 def parts = ver.tokenize(".").collect { it.toInteger() }
-def code = parts[0] * 10000 + parts[1] * 100 + parts[2]
+// numeracja od 1.0.0 (wcześniej 3.x): stała 100000 utrzymuje rosnący versionCode, więc Android aktualizuje aplikację w miejscu
+def code = 100000 + parts[0] * 10000 + parts[1] * 100 + parts[2]
 
 android {
     namespace "group.resinvest.erp"

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.17 — Zamówienia i zlecenia (ekrany) + wydruk na papierze firmowym
+   ResInvest ERP — Zamówienia i zlecenia (ekrany) + wydruk na papierze firmowym
 
    Ekran „zamowienia”: rejestr zamówień zakupu (ZAM) i zleceń usług (ZLC) z filtrami, formularz (pozycje, VAT,
    kontrahent z kartoteki albo nowy), karta dokumentu (podgląd wydruku, statusy, realizacja z dokumentów zakupu,

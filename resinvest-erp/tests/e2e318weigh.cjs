@@ -13,7 +13,7 @@ const URL = "file://" + path.join(path.resolve(__dirname, ".."), "ResInvest_ERP_
 const results = [], errors = [];
 const check = (name, cond, detail) => { results.push(!!cond); console.log(`${cond ? "✔" : "✘"} ${name}${!cond && detail !== undefined ? "  → " + JSON.stringify(detail) : ""}`); };
 const watch = page => { page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errors.push(m.text()); }); };
-const init = () => { try { sessionStorage.setItem("riw.today", "2026-12-04"); if (!localStorage.getItem("riw.demo2.lang")) localStorage.setItem("riw.demo2.lang", "pl"); localStorage.setItem("riw.demo2.intro", "0"); } catch (e) {} };
+const init = () => { try { sessionStorage.setItem("riw.today", "2026-12-04"); if (!localStorage.getItem("riw.demo2v1.lang")) localStorage.setItem("riw.demo2v1.lang", "pl"); localStorage.setItem("riw.demo2v1.intro", "0"); } catch (e) {} };
 async function login(page, user = "magazyn@resinvest.group") {
   await page.goto(URL); await page.waitForSelector("#landing", { timeout: 20000 });
   await page.click('.land-hs[aria-label="Zaloguj się"] >> nth=1');
@@ -127,13 +127,14 @@ const simHold = (page, kg) => page.evaluate(k => { const s = RIWUI.Weigh.SIM; s.
 
     /* ---------- języki ---------- */
     for (const [lang, label] of [["en", "Weighbridge and weighing slips"], ["cs", "Váha a vážní lístky"]]) {
-      await page.evaluate(l => localStorage.setItem("riw.demo2.lang", l), lang);
+      await page.evaluate(l => localStorage.setItem("riw.demo2v1.lang", l), lang);
       await page.reload(); await page.waitForTimeout(1500);
+      if (await page.$("#landing")) { await page.evaluate(() => document.querySelector('[data-land="login"]').click()); await page.waitForSelector("#lg-login", { state: "visible", timeout: 5000 }); }
       if (await page.$("#lg-login")) { await page.fill("#lg-login", "magazyn@resinvest.group"); await page.fill("#lg-pass", "demo1234"); await page.click("#lg-submit"); await page.waitForTimeout(1500); }
       const navTxt = await page.evaluate(() => { const n = document.querySelector('.nav-item[data-nav="wagi"]'); return n ? n.textContent : ""; });
       check(`Menu po ${lang === "en" ? "angielsku" : "czesku"}: „${label}”`, navTxt.includes(label), navTxt);
     }
-    await page.evaluate(() => localStorage.setItem("riw.demo2.lang", "pl"));
+    await page.evaluate(() => localStorage.setItem("riw.demo2v1.lang", "pl"));
     check("Konsola bez błędów", errors.length === 0, errors.slice(0, 5));
   } catch (e) {
     console.error(e); results.push(false);

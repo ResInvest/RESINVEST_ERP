@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP Serwer 3.16 — klient usług sieciowych systemu informacyjnego EUDR (TRACES), SOAP V4.
+   ResInvest ERP Serwer — klient usług sieciowych systemu informacyjnego EUDR (TRACES), SOAP V4.
 
    Na podstawie oficjalnej dokumentacji technicznej Komisji Europejskiej (EUDR API for Operators, V4):
      * transport HTTPS, SOAP 1.1, nagłówek WS-Security: wsu:Timestamp + UsernameToken z PasswordDigest

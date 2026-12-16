@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.9 — warstwa S: raporty floty i rębaków (silnik)
+   ResInvest ERP — warstwa S: raporty floty i rębaków (silnik)
 
    Źródło: zatwierdzone operacje (bez anulowanych i usuniętych) w okresie i magazynach.
    Pojazdy   — kursy transportu własnego i zewnętrznego: liczba kursów, MP, tony (waga

@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.18 — warstwa W: wagi i kwity wagowe (waga najazdowa, miernik RHEWA 82c, kamery)
+   ResInvest ERP — warstwa W: wagi i kwity wagowe (waga najazdowa, miernik RHEWA 82c, kamery)
 
    Kolekcja stanu (zapis wierszami w bazie serwera — SQLite / PostgreSQL):
      state.weighings  kwity wagowe: pojazd (numer rejestracyjny — także odczytany przez kamerę), kierunek (przyjęcie /

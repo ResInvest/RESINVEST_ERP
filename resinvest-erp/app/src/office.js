@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.4 — eksport XLSX i DOCX (Office Open XML) bez bibliotek zewnętrznych
+   ResInvest ERP — eksport XLSX i DOCX (Office Open XML) bez bibliotek zewnętrznych
    * działa offline (jeden plik HTML) i w Node (testy): wejście = dane, wyjście = Uint8Array,
    * archiwum ZIP bez kompresji (metoda STORE) + CRC-32 — format czytany przez Excel, LibreOffice,
      Word i Google Docs,
@@ -71,6 +71,11 @@
   }
   /** Komórka: liczba skończona → typ liczbowy; reszta → tekst (inline string). Styl 1 = nagłówek pogrubiony. */
   function cell(ref, v, style) {
+    // komórka z własnym stylem: { v, s }; data: { date: "RRRR-MM-DD" } → liczba seryjna Excela ze stylem daty
+    if (v && typeof v === "object" && !Array.isArray(v)) {
+      if (v.date && /^\d{4}-\d{2}-\d{2}$/.test(v.date)) return `<c r="${ref}" s="${v.s || 8}"><v>${Math.round(Date.UTC(+v.date.slice(0, 4), +v.date.slice(5, 7) - 1, +v.date.slice(8, 10)) / 86400000) + 25569}</v></c>`;
+      return cell(ref, v.v, v.s != null ? v.s : style);
+    }
     const st = style ? ` s="${style}"` : "";
     if (typeof v === "number" && Number.isFinite(v)) return `<c r="${ref}"${st}><v>${v}</v></c>`;
     if (v === null || v === undefined || v === "") return style ? `<c r="${ref}"${st}/>` : "";
@@ -94,17 +99,21 @@
     files.push({ name: "xl/_rels/workbook.xml.rels", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${list.map((s, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${list.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>` });
     files.push({ name: "xl/styles.xml", data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="3"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EFE8"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border/><border><bottom style="thin"><color rgb="FF8AA597"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><\/styleSheet>` });
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\-mm\-dd"/></numFmts><fonts count="5"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="13"/><name val="Calibri"/></font><font><i/><sz val="9"/><color rgb="FF7F6000"/><name val="Calibri"/></font><font><b/><sz val="12"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3EFE8"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFDDEBF7"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE2EFDA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEDEDED"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="3"><border/><border><bottom style="thin"><color rgb="FF8AA597"/></bottom></border><border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right><top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="12"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="3" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="4" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="5" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="0" fontId="1" fillId="6" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment wrapText="1" vertical="center" horizontal="center"/></xf><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="0" fontId="4" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles><\/styleSheet>` });
     list.forEach((sh, i) => {
       const cols = sh.columns || [], rows = sh.rows || [];
       const width = sh.widths || cols.map((c, j) => Math.min(60, Math.max(8, String(c).length + 2, ...rows.slice(0, 500).map(r => String(r[j] == null ? "" : r[j]).length + 2))));
       let r = 1;
       const out = [];
       if (sh.title) { out.push(`<row r="${r}">${cell("A" + r, sh.title, 2)}</row>`); r++; if (sh.subtitle) { out.push(`<row r="${r}">${cell("A" + r, sh.subtitle)}</row>`); r++; } r++; }
-      const headRow = r;
-      if (cols.length) { out.push(`<row r="${r}">${cols.map((c, j) => cell(colName(j) + r, c, 1)).join("")}</row>`); r++; }
+      // wiersze nad nagłówkiem (np. etykiety sekcji i „pole opcjonalne” w układzie raportu grupy)
+      for (const pre of sh.pre || []) { out.push(`<row r="${r}">${pre.map((v, j) => cell(colName(j) + r, v)).join("")}</row>`); r++; }
+      const headRow = r, hs = sh.headStyles || [];
+      if (cols.length) { out.push(`<row r="${r}"${sh.headHeight ? ` ht="${sh.headHeight}" customHeight="1"` : ""}>${cols.map((c, j) => cell(colName(j) + r, c, hs[j] || 1)).join("")}</row>`); r++; }
       for (const row of rows) { out.push(`<row r="${r}">${row.map((v, j) => cell(colName(j) + r, v)).join("")}</row>`); r++; }
-      const pane = cols.length ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${headRow}" topLeftCell="A${headRow + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` : "";
+      // zablokowany nagłówek; opcjonalnie także pierwsze kolumny (freezeCols)
+      const fc = Math.max(0, sh.freezeCols | 0);
+      const pane = cols.length ? `<sheetViews><sheetView workbookViewId="0"><pane${fc ? ` xSplit="${fc}"` : ""} ySplit="${headRow}" topLeftCell="${colName(fc)}${headRow + 1}" activePane="${fc ? "bottomRight" : "bottomLeft"}" state="frozen"/></sheetView></sheetViews>` : "";
       files.push({ name: `xl/worksheets/sheet${i + 1}.xml`, data: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${pane}${width.length ? `<cols>${width.map((w, j) => `<col min="${j + 1}" max="${j + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : ""}<sheetData>${out.join("")}</sheetData>${cols.length && rows.length ? `<autoFilter ref="A${headRow}:${colName(cols.length - 1)}${headRow + rows.length}"/>` : ""}</worksheet>` });
     });

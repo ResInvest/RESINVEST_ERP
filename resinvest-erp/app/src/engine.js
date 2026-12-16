@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.0 (FAZA 2)
+   ResInvest ERP
    Warstwa E: silnik domenowy (bez DOM — uruchamiany w przeglądarce, na serwerze i w testach)
 
    Zasady:
@@ -25,7 +25,7 @@
   /** Tekst do zapisania w danych: struktura {k, p} (tłumaczona przy wyświetlaniu). */
   const Lx = (k, p) => ({ k, p: p || {} });
 
-  const VERSION = "3.18.0";
+  const VERSION = "1.0.0";
   const SCHEMA = 9;
   const Q = 6;                 // precyzja wewnętrzna ilości
   const EPS = 1e-6;

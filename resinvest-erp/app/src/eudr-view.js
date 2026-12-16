@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.16 — moduł EUDR: drewno surowe / TRACES (ekrany)
+   ResInvest ERP — moduł EUDR: drewno surowe / TRACES (ekrany)
 
    Jeden ekran „eudr” z menu modułu: Pulpit EUDR, Rejestr drewna, Dostawcy, Dokumentacja, Pochodzenie i GPS,
    Należyta staranność, EUDR TRACES (rejestr DDS, proces kontrolowany, Centrum testów), Audyt, Szkolenia, Instrukcje,

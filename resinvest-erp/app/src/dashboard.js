@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.0 — Pulpit główny
+   ResInvest ERP — Pulpit główny
    * nagłówek z podsumowaniem miesiąca aktywnego magazynu,
    * szybkie akcje, wskaźniki z trendem (zmiana względem poprzedniego miesiąca),
    * wykres: sprzedaż i zakupy w ostatnich 6 miesiącach (paleta sprawdzona

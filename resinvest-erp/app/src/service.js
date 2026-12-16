@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.2 — warstwa S: usługa aplikacyjna (komendy)
+   ResInvest ERP — warstwa S: usługa aplikacyjna (komendy)
 
    Jedyne wejście do zmian danych — identyczne w trybie lokalnym (przeglądarka)
    i serwerowym (Node + SQLite):
@@ -41,8 +41,15 @@
     }
     const before = { rewizja: s.rev, operacje: s.operations.length };
     n.rev = Math.max(s.rev, n.rev || 0) + 1;
+    // 1.0.0: import kopii i przywrócenie danych nie kasują historii audytowej — wpisy sprzed wczytania zostają
+    // (scalone z historią z kopii po identyfikatorze, w kolejności czasu); „start na czysto” ma własną regułę
+    const prevAudit = action === "clean" ? [] : (s.audit || []);
     Object.keys(s).forEach(k => delete s[k]);
     Object.assign(s, n);
+    if (prevAudit.length) {
+      const have = new Set((s.audit || []).map(a => a.id));
+      s.audit = prevAudit.filter(a => !have.has(a.id)).concat(s.audit || []).sort((a, b) => String(a.ts || "").localeCompare(String(b.ts || "")));
+    }
     // dane wczytane świadomie (import kopii, dane przykładowe) — start programu ich nie czyści
     s.meta = Object.assign({}, s.meta, { keepSample: true });
     R.audit(s, ctx, { entity: "system", entityId: action, opNo: action, event: action, action: detail, before, after: { rewizja: s.rev, operacje: s.operations.length, migracja: m.from !== m.to ? `${m.from} → ${m.to}` : "" } });
@@ -165,7 +172,7 @@
     /* ---- dane ---- */
     "data.backupLogged": { perm: "data.backup", run: (s, a, c) => { s.rev += 1; R.audit(s, c, { entity: "system", entityId: "backup", opNo: N_("kopia"), event: "backup", action: N_("Pobranie kopii zapasowej"), before: null, after: { rewizja: s.rev, format: str(a.format) || "json" } }); return { ok: true }; } },
     "data.import": { perm: "data.import", run: (s, a, c) => replaceState(s, a.state, c, "import", N_("Import kopii zapasowej")) },
-    "data.reset": { perm: "data.import", run: (s, a, c) => replaceState(s, R.Seed.build(c.today), c, "reset", N_("Przywrócenie danych przykładowych")) },
+    "data.reset": { perm: "data.import", run: (s, a, c) => replaceState(s, (R.Seed.sample || R.Seed.build)(c.today), c, "reset", N_("Przywrócenie danych przykładowych")) },
     /** Start pracy „na czysto”: zostają kartoteki, konta i flota; znikają operacje, księga, okresy (tylko Administrator). */
     "data.clean": { perm: "users.manage", run: (s, a, c) => {
       if (str(a.confirm) !== "WYCZYŚĆ") return { ok: false, error: t("Wpisz WYCZYŚĆ, aby potwierdzić") };

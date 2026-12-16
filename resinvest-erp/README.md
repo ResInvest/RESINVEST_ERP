@@ -1,4 +1,4 @@
-# ResInvest ERP 3.15 (3.15.0)
+# ResInvest ERP 1.0.0
 
 > Wersja 3.15.0 przenosi tryb firmowy na **PostgreSQL** — centralną bazę dla wielu użytkowników, dużej historii operacji,
 > rejestrów i dokumentów. Instalator ma nową stronę **Baza danych**: tworzy konto i bazę programu, a przy aktualizacji
@@ -50,6 +50,32 @@ Jeden interfejs — plik **`ResInvest_ERP.html`** — działa w dwóch trybach:
 Program nie korzysta z bibliotek zewnętrznych pobieranych z sieci (CDN) — wszystko jest w pliku HTML
 (dołączony dekoder kodów QR jsQR 1.4.0, licencja Apache-2.0: `app/vendor/jsQR.LICENSE`). Internet jest potrzebny tylko
 serwerowi do wysyłki e-maili (Resend); bez poczty zaproszenia zapisują się jako pliki `.eml`.
+
+## Nowe w 1.0.0
+
+**Pierwsze wydanie produkcyjne — nowa numeracja.** Program zawiera wszystkie funkcje linii rozwojowej 3.x (ostatnia: 3.18.0);
+od tej wersji numer to **1.0.0** (stopka, okno „O programie”, instalatory, serwer, aplikacja na telefon).
+- Aktualizacja w miejscu bez utraty danych: instalator i serwer rozpoznają bazę z dawnej linii 3.x (znacznik epoki numeracji
+  w rejestrze Windows i w bazie) — nie traktują 1.0.0 jako „starszej” wersji, przed aktualizacją robią kopię
+  `przed-aktualizacja-3_18_0`. Aplikacja Android ma rosnący `versionCode` (100000 + wersja).
+- **Raport grupy RiC PL** (menu **Raport grupy RiC PL**) w układzie wzoru „CEE delivery system”: arkusz `DATA`
+  (81 kolumn A–CC, sekcje PURCHASE / PRODUCTION / SALES w kolorach wzoru, „OPTIONAL FIELD”, zablokowany nagłówek
+  i kolumna A), arkusz `DANE (PL)` z polskimi nagłówkami i `Podsumowanie` wg przypadków. Przypadki 1–20, 26–28 jak we wzorze
+  (zakup materiału, skup leśny ze zrębkowaniem własnym / obcym i transportem własnym / obcym, sprzedaż bezpośrednia,
+  zrębkowanie ze stanu, MM zrębki i towaru, zakup i sprzedaż towaru, inwentaryzacja, sprzedaż materiału) oraz 29–30
+  (sprzedaż własnej zrębki ze stanu — poza wzorem). Centra kosztów: Brąszewice 5001, Zabrze 5002, Trzcianka 5003,
+  Rokitki 5004, centrala 5000. Filtry: okres, magazyn, przypadek; układ skrócony / pełny; XLSX, druk, PDF, e-mail.
+- **Skany PZ / WZ / MM / kwitów**: przycisk **Drukuj** przy każdym skanie i **Drukuj wszystkie skany** dokumentu.
+- **Wydruki**: planer zakupów (tydzień), rejestry dokumentów, stany magazynowe (wszystkie dostępne magazyny),
+  raporty floty — obok istniejących wydruków kwitu produkcji, raportów, zamówień i zleceń.
+- **Wersja demonstracyjna** (`ResInvest_ERP_Demo2.html`): bogata baza z ostatnich 3 miesięcy — magazyny
+  **RiC Zabrze, RiC Brąszewice, RiC Rokitki, RiC Trzcianka**, ok. 400 dokumentów (zakupy, produkcja, sprzedaż, MM, korekty,
+  anulowania), ok. 300 skanów PZ / WZ / MM / kwitów (obrazy generowane, oznaczone „DOKUMENT DEMONSTRACYJNY”),
+  plany, zamówienia, ważenia. Dane wersji demonstracyjnej w osobnej przestrzeni przeglądarki (`riw.demo2v1.*`).
+- Bezpieczeństwo: import kopii zapasowej i przywrócenie danych przykładowych **nie kasują wcześniejszej historii audytowej**
+  (wpisy są scalane); dziennik zmian serwera z łańcuchem skrótów bez zmian.
+- Testy: `tests/cee100.test.mjs` (8), `tests/e2e315demo2.cjs` (19), `tools/pentest.mjs` — automatyczny test bezpieczeństwa
+  serwera (64 kontrole), testy obciążeniowe — wyniki w [`docs/TESTY_1.0.0.md`](docs/TESTY_1.0.0.md).
 
 ## Nowe w 3.18.0
 
