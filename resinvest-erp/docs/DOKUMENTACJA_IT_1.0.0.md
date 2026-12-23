@@ -68,7 +68,7 @@ W repozytorium programu (`resinvest-erp/`):
 | Dokument | Zawartość |
 |---|---|
 | `README.md` | opis programu, instalacja, historia wersji |
-| `docs/DOKUMENTACJA_IT_1.0.0.md` | ten dokument |
+| `docs/DOKUMENTACJA_IT_1.0.0.md` | ten dokument (wersja angielska: `docs/IT_DOCUMENTATION_1.0.0_EN.md`) |
 | `docs/ARCHITEKTURA.md` | warstwy, struktura folderów, przepływ operacji |
 | `docs/POSTGRESQL.md` | baza PostgreSQL: instalacja, migracja z SQLite, kopie, wycofanie |
 | `docs/SECURITY.md`, `docs/AUTHENTICATION.md`, `docs/USERS_AND_ROLES.md` | bezpieczeństwo, logowanie, role |
