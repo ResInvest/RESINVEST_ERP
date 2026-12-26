@@ -1,17 +1,21 @@
 ﻿<#
 =========================================================================
- ResInvest ERP Serwer 3.14 — test odbiorczy na Windows: WSZYSTKIE 3 WARIANTY
+ ResInvest ERP Serwer 1.0.0 — test odbiorczy na Windows: WSZYSTKIE 3 WARIANTY
 
  Uruchomienie: dwuklik Uruchom-test.cmd (prosi o uprawnienia administratora) albo
    PowerShell jako administrator:  C:\ResInvest-test\Test-ResInvestERP.ps1
  W C:\ResInvest-test muszą być: 3 instalatory ResInvestERP_GoogleSerwer.exe, ResInvestERP_SerwerNoLimit.exe,
- ResInvestERP_SerwerFirma.exe i paczka ResInvestERP-testy-3.15.0.zip.
+ ResInvestERP_SerwerFirma.exe i paczka ResInvestERP-testy-1.0.0.zip.
+
+ UWAGA: tylko na komputerze BEZ danych programu (maszyna testowa albo nowy serwer przed wdrożeniem). Gdy istnieje
+ C:\ProgramData\ResInvestERP lub C:\ProgramData\ResInvestERP-DB, skrypt kończy pracę i niczego nie zmienia.
 
  Dla każdego wariantu (kolejność: Gmail → Bez ograniczeń → Firma, Firma zostaje zainstalowana na końcu):
-   1. instalacja cicha jak na czystym komputerze (ustawienia poprzedniej instalacji odsunięte na czas testu),
+   1. instalacja cicha jak na czystym komputerze (Firma: z PostgreSQL 17, pozostałe: SQLite); usługa Windows,
+      start razem z systemem, odpowiedź programu na porcie 8080, dane testowe poprzedniego wariantu przeniesione na bok,
    2. pliki wariantu: domeny kont, poczta SMTP, folder firmy, node.exe, skróty,
    3. serwer z instalacji na porcie 18080 z OSOBNYMI danymi testowymi (C:\ResInvest-test\dane-…);
-      dane C:\ProgramData\ResInvestERP\resinvest.sqlite nie są ruszane, poczta nie wychodzi,
+      poczta nie wychodzi,
    4. logowanie z sesją serwera (konto startowe albo ekran pierwszej konfiguracji), zmiana hasła, dane,
       kopia zapasowa, reguła domen (adres spoza wariantu odrzucony / dowolny adres przyjęty),
    5. Firma: druga kopia i publikacja programu w \\ue.cz\EPRPL\Data\BIOMASA (gdy VPN połączony).
@@ -48,7 +52,7 @@ $E = @{
   firma   = @{ file = "ResInvestERP_SerwerFirma";   suffix = "Firma";         domains = "resinvest.group";          envDomains = "resinvest.group";          smtp = "smtp.office365.com"; admin = "magazyn@resinvest.group"; foreign = "ktos@gmail.com";       share = $true }
 }
 
-Log "ResInvest ERP 3.14 — test odbiorczy 3 wariantów · komputer $env:COMPUTERNAME · użytkownik $env:USERNAME"
+Log "ResInvest ERP 1.0.0 — test odbiorczy 3 wariantów · komputer $env:COMPUTERNAME · użytkownik $env:USERNAME"
 $os = Get-CimInstance Win32_OperatingSystem
 Log ("System: {0} {1} (build {2}), {3}" -f $os.Caption, $os.OSArchitecture, $os.BuildNumber, (Get-Culture).Name)
 $admin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -59,6 +63,11 @@ Check "Folder firmy dostępny ($Share)" $shareOk $(if ($shareOk) { "" } else { "
 $vpn = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.IPAddress -like "10.212.*" }
 Log ("Adresy VPN (10.212.*): {0}" -f $(if ($vpn) { ($vpn.IPAddress -join ", ") } else { "brak" }))
 
+$dataDir = Join-Path $env:ProgramData "ResInvestERP"; $dbDir = "$dataDir-DB"
+if ((Test-Path $dataDir) -or (Test-Path $dbDir)) {
+  Check "Komputer bez danych programu" $false "istnieje $dataDir lub $dbDir — test przerwany, nic nie zmieniono (uruchom na maszynie testowej)"
+  exit 2
+}
 $app = Join-Path $env:ProgramFiles "ResInvest ERP"
 $node = Join-Path $app "runtime\node.exe"
 $envFile = Join-Path $env:ProgramData "ResInvestERP\server.env"
@@ -83,12 +92,14 @@ foreach ($ed in $Editions) {
     Start-Sleep -Seconds 2
     Check "Odinstalowanie poprzedniej wersji (kod $($u.ExitCode))" ($u.ExitCode -eq 0 -and -not (Test-Path $menu))
   }
-  foreach ($f in @($envFile, $srvCfg)) { if (Test-Path $f) { Remove-Item $f -Force } }
+  # dane utworzone przez ten test przy poprzednim wariancie — przeniesione na bok, nie usuwane
+  foreach ($d in @($dataDir, $dbDir)) { if (Test-Path $d) { $to = Join-Path $Root ("{0}-przed-{1}-{2}" -f (Split-Path $d -Leaf), $ed, $stamp); Move-Item $d $to; Log "Przeniesiono dane testowe: $d -> $to" } }
+  if (Test-Path $srvCfg) { Remove-Item $srvCfg -Force }
   $inst = (Get-ChildItem -Path $Root, $PSScriptRoot -Filter ("{0}.exe" -f $X.file) -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1)
   Check "Instalator znaleziony" ([bool]$inst) $(if ($inst) { $inst.Name } else { "brak pliku $($X.file).exe w $Root" })
   if (-not $inst) { continue }
   $isLog = Join-Path $Root "instalator-$ed-$stamp.log"
-  $p = Start-Process -FilePath $inst.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/LOG=`"$isLog`"" -Wait -PassThru
+  $p = Start-Process -FilePath $inst.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/DBMODE=$(if ($ed -eq 'firma') { 'local' } else { 'sqlite' })", "/LOG=`"$isLog`"" -Wait -PassThru
   $okLog = (Test-Path $isLog) -and (Select-String -Path $isLog -Pattern "Installation process succeeded" -Quiet)
   Check "Instalacja cicha (kod $($p.ExitCode))" ($p.ExitCode -eq 0 -and $okLog) $isLog
   $iconErr = if (Test-Path $isLog) { Select-String -Path $isLog -Pattern "IPersistFile::Save failed" } else { $null }
@@ -96,7 +107,7 @@ foreach ($ed in $Editions) {
 
   # --- pliki wariantu ---
   Check "Program zainstalowany" (Test-Path (Join-Path $app "server\riw-server.mjs"))
-  Check "node.exe (Node 22.13+ z node:sqlite)" ((Test-Path $node) -and ((& $node -e "const [a,b]=process.versions.node.split('.').map(Number);require('node:sqlite');console.log(a>22||(a===22&&b>=13)?'ok':'old')") -eq "ok"))
+  Check "node.exe (Node 24 z node:sqlite)" ((Test-Path $node) -and ((& $node -e "require('node:sqlite');console.log(+process.versions.node.split('.')[0]>=24?'ok':'old')") -eq "ok"))
   $edText = Get-Content (Join-Path $app "config\edition.env") -Raw -ErrorAction SilentlyContinue
   Check "edition.env: RIW_EDITION=$ed, COMPANY_DOMAINS=$($X.envDomains)" ($edText -match "(?m)^RIW_EDITION=$ed\r?$" -and $edText -match ("(?m)^COMPANY_DOMAINS=" + [regex]::Escape($X.envDomains) + "\r?$"))
   $hasCopy = $edText -match [regex]::Escape("BACKUP_COPY_TO=$Share\kopie")
@@ -110,10 +121,31 @@ foreach ($ed in $Editions) {
   # nazwy skrótów zależą od języka Windows (PL „Folder firmy…”, CS „Složka firmy…”, EN „Company folder…”)
   Check "Skróty folderu firmy tylko w wariancie Firma" ([bool]($lnk | Where-Object { $_.BaseName -match "firm|company" }) -eq $X.share)
 
+  # --- usługi Windows: start z systemem, konto bez uprawnień administratora, odpowiedź na porcie 8080 ---
+  $svcNames = @("ResInvestERP"); if ($ed -eq "firma") { $svcNames += "ResInvestERP-DB" }
+  foreach ($n in $svcNames) {
+    $svc = Get-CimInstance Win32_Service -Filter "Name='$n'" -ErrorAction SilentlyContinue
+    Check "Usługa $n działa i startuje z Windows" ($svc -and $svc.State -eq "Running" -and $svc.StartMode -eq "Auto") $(if ($svc) { "$($svc.State), $($svc.StartMode), konto $($svc.StartName)" } else { "brak usługi" })
+    Check "Usługa $n bez uprawnień administratora" ($svc -and $svc.StartName -notmatch "LocalSystem")
+  }
+  $live = $null; for ($i = 0; $i -lt 60 -and -not $live; $i++) { try { $live = Invoke-RestMethod "http://127.0.0.1:8080/api/health" -TimeoutSec 3 } catch { Start-Sleep -Milliseconds 500 } }
+  $wantDb = if ($ed -eq "firma") { "postgres" } else { "sqlite" }
+  Check "Program odpowiada z usługi (port 8080), baza: $wantDb" ($live -and $live.db -eq $wantDb -and $live.integrity) $(if ($live) { "wersja $($live.version), baza $($live.db)" } else { "brak odpowiedzi — logs\usluga.log" })
+  # awaria serwera: zakończony proces ma zostać uruchomiony ponownie przez usługę (po ok. 5 s)
+  $proc = Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object { $_.ExecutablePath -eq $node }
+  if ($live -and $proc) {
+    $proc | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+    $back = $null; for ($i = 0; $i -lt 40 -and -not $back; $i++) { Start-Sleep -Seconds 1; try { $back = Invoke-RestMethod "http://127.0.0.1:8080/api/health" -TimeoutSec 3 } catch { } }
+    Check "Serwer wraca sam po awarii procesu" ($back -and $back.integrity) "po $i s"
+  }
+  $acl = (& icacls $dataDir) -join " "
+  Check "Folder danych niedostępny dla zwykłych użytkowników" ($acl -notmatch "BUILTIN\\(Users|U)" -and $acl -notmatch "Everyone|Wszyscy") $acl
+
   # --- serwer z danymi testowymi ---
   $data = Join-Path $Root "dane-$ed-$stamp"
   New-Item -ItemType Directory -Force -Path $data | Out-Null
-  if ($envText) { Set-Content -Path (Join-Path $data "server.env") -Value $envText -Encoding UTF8 }
+  # osobny serwer testowy pracuje na własnym pliku SQLite — bez danych połączenia z bazą, HTTPS i klucza kopii usługi
+  if ($envText) { Set-Content -Path (Join-Path $data "server.env") -Value ((($envText -split "\r?\n") | Where-Object { $_ -notmatch "^\s*(DB_|DATABASE_URL|TLS_|BACKUP_KEY)" }) -join "`r`n") -Encoding UTF8 }
   $env:RIW_HOST = "127.0.0.1"; $env:EMAIL_TRANSPORT = "file"
   $out = Join-Path $Root "serwer-$ed-$stamp.log"
   $busy = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
@@ -123,7 +155,7 @@ foreach ($ed in $Editions) {
   for ($i = 0; $i -lt 60 -and -not $health; $i++) { Start-Sleep -Milliseconds 500; try { $health = Invoke-RestMethod "$base/api/health" -TimeoutSec 3 } catch { } }
   Check "Serwer uruchomiony z instalacji" ([bool]$health) $out
   if ($health) {
-    Check "Wersja 3.15.0" ($health.version -eq "3.15.0") $health.version
+    Check "Wersja 1.0.0" ($health.version -eq "1.0.0") $health.version
     Check "Folder skanów dokumentów i zdjęć (3.14)" (Test-Path (Join-Path $data "skany")) (Join-Path $data "skany")
     Check "Domeny w /api/health: $(if ($X.domains) { $X.domains } else { 'dowolne' })" ((@($health.companyDomains) -join ",") -eq $X.domains) (@($health.companyDomains) -join ",")
     $script:ws = New-Object Microsoft.PowerShell.Commands.WebRequestSession
@@ -149,6 +181,8 @@ foreach ($ed in $Editions) {
     Check "Kopia zapasowa bazy (lokalna)" ($b -and $b.ok -and (Test-Path (Join-Path $data "backups\$($b.name)"))) $(if ($b) { $b.name } else { "" })
     if ($X.share -and $shareOk -and $b) {
       $copy = Join-Path "$Share\kopie" $b.name
+      # kopiowanie na udział odbywa się w tle, żeby niedostępny udział nie wstrzymywał serwera
+      for ($i = 0; $i -lt 60 -and -not (Test-Path -LiteralPath $copy); $i++) { Start-Sleep -Seconds 1 }
       Check "Druga kopia w folderze firmy" (Test-Path -LiteralPath $copy) $copy
       if (Test-Path -LiteralPath $copy) { Remove-Item -LiteralPath $copy -Force; Log "Usunięto kopię testową z folderu firmy." }
     }
@@ -174,13 +208,13 @@ foreach ($ed in $Editions) {
 $script:edition = "testy"
 if (-not $SkipTests -and (Test-Path $node)) {
   $pack = Get-ChildItem -Path $Root, $PSScriptRoot -Filter "ResInvestERP-testy-*.zip" -ErrorAction SilentlyContinue | Select-Object -First 1
-  Check "Paczka testów znaleziona" ([bool]$pack) $(if ($pack) { $pack.FullName } else { "skopiuj ResInvestERP-testy-3.15.0.zip do $Root" })
+  Check "Paczka testów znaleziona" ([bool]$pack) $(if ($pack) { $pack.FullName } else { "skopiuj ResInvestERP-testy-1.0.0.zip do $Root" })
   if ($pack) {
     $tdir = Join-Path $Root "testy-$stamp"
     Expand-Archive -Path $pack.FullName -DestinationPath $tdir -Force
     $tlog = Join-Path $Root "testy-$stamp.log"
     # Start-Process zamiast „& node … *>”: w Windows PowerShell 5.1 przekierowany strumień błędów programu przerywa skrypt
-    $files = "tests\engine.test.mjs tests\features311.test.mjs tests\features312.test.mjs tests\editions312.test.mjs tests\server.test.mjs tests\storage.test.mjs tests\auth.test.mjs tests\mail313.test.mjs tests\features314.test.mjs tests\scans314.test.mjs"
+    $files = "tests\engine.test.mjs tests\features311.test.mjs tests\features312.test.mjs tests\editions312.test.mjs tests\server.test.mjs tests\storage.test.mjs tests\auth.test.mjs tests\mail313.test.mjs tests\features314.test.mjs tests\scans314.test.mjs tests\cee100.test.mjs tests\security100.test.mjs"
     $tp = Start-Process -FilePath $node -ArgumentList "--disable-warning=ExperimentalWarning --test $files" -WorkingDirectory (Join-Path $tdir "resinvest-erp") -RedirectStandardOutput $tlog -RedirectStandardError "$tlog.err" -Wait -PassThru -WindowStyle Hidden
     $sum = Select-String -Path $tlog -Pattern "^# (tests|pass|fail) " | ForEach-Object { $_.Line.TrimStart("# ") }
     Check "Testy automatyczne na Windows (node --test)" ($tp.ExitCode -eq 0) (($sum -join ", ") + " · log: $tlog")
@@ -191,7 +225,8 @@ if (-not $SkipTests -and (Test-Path $node)) {
 # ---------- przywrócenie pierwotnych ustawień ----------
 $script:edition = "-"
 foreach ($f in $saved.Keys) { Copy-Item $saved[$f] $f -Force; Log "Przywrócono pierwotny plik: $f" }
-if (-not $saved.Count) { Log "Pierwotnych ustawień nie było — zostają ustawienia wariantu Firma (zainstalowanego jako ostatni)." }
+if (-not $saved.Count) { Log "Zostaje wariant zainstalowany jako ostatni (domyślnie Firma z PostgreSQL 17, pusta baza)." }
+Log "Do sprawdzenia ręcznie: uruchom komputer ponownie i bez logowania do Windows otwórz program z innego komputera."
 
 $ok = ($results | Where-Object { $_.ok }).Count; $all = $results.Count
 foreach ($ed in $Editions) { $r = $results | Where-Object { $_.wariant -eq $ed }; Log ("Wariant {0}: {1}/{2} OK" -f $ed, ($r | Where-Object { $_.ok }).Count, ($r | Measure-Object).Count) }

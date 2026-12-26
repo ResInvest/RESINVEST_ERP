@@ -1,9 +1,8 @@
 /* Warstwa bazy: tłumaczenie poleceń SQLite → PostgreSQL, zgodność interfejsu z node:sqlite, konfiguracja. */
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
-import { DatabaseSync } from "node:sqlite";
 import { toPg, PgDb } from "../server/db/postgres.mjs";
-import { databaseConfig } from "../server/db/index.mjs";
+import { databaseConfig, SqliteDb } from "../server/db/index.mjs";
 import { TABLES, PG_DDL, SQLITE_DDL } from "../server/db/schema.mjs";
 import { pgAvailable, createDb, dropAll } from "./support/helpers.mjs";
 
@@ -108,7 +107,8 @@ test("błąd polecenia nie zrywa połączenia; tekst ze znakiem NUL zapisywany d
   assert.throws(() => db.exec("SELECT * FROM nie_ma_takiej_tabeli"), e => e.name === "PgError" && e.code === "42P01" && !e.connectionLost);
   db.prepare("INSERT INTO meta(key, value) VALUES (?, ?)").run("nul", "a\u0000b");
   assert.equal(db.prepare("SELECT value FROM meta WHERE key = ?").get("nul").value, "a");
-  const lite = new DatabaseSync(":memory:"); lite.exec("CREATE TABLE m(v TEXT)"); lite.prepare("INSERT INTO m VALUES (?)").run("a\u0000b");
+  // przez warstwę serwera: sam sterownik node:sqlite od Node.js 24 zapisuje i zwraca NUL w całości
+  const lite = new SqliteDb(":memory:"); lite.exec("CREATE TABLE m(v TEXT)"); lite.prepare("INSERT INTO m VALUES (?)").run("a\u0000b");
   assert.equal(lite.prepare("SELECT v FROM m").get().v, "a", "ta sama wartość widziana przez program na SQLite"); lite.close();
   assert.equal(db.prepare("SELECT 1 AS x").get().x, 1);
 });

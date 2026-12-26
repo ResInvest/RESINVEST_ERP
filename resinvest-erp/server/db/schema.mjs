@@ -35,6 +35,9 @@ export const SQLITE_DDL = `
       CREATE INDEX IF NOT EXISTS tokens_user ON tokens(user_id, kind);
       CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, template TEXT NOT NULL, to_addr TEXT NOT NULL, user_id TEXT, status TEXT NOT NULL, error TEXT, provider_id TEXT, transport TEXT);`;
 
+/** Tekst do znaku NUL (PostgreSQL nie przechowuje NUL) — jedna reguła zapisu dla obu silników. */
+export const cutNul = s => { const i = s.indexOf("\u0000"); return i < 0 ? s : s.slice(0, i); };
+
 const T = 'TEXT COLLATE "C"';
 /** Schemat PostgreSQL (wymaga PostgreSQL 14+). Wykonywany w jednej transakcji z blokadą doradczą. */
 export const PG_DDL = [

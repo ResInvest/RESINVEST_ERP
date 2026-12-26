@@ -6,7 +6,7 @@
 ;  Budowanie (Windows, z katalogu resinvest-erp):
 ;    powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
 ;  Skrypt: buduje ResInvest_ERP.html, generuje dane przykładowe, pobiera
-;  środowisko Node.js (node.exe, weryfikacja SHA-256) do installer\runtime
+;  Node.js 24, PostgreSQL 17 i Visual C++ Runtime (weryfikacja SHA-256) do installer\runtime
 ;  i kompiluje ten plik dla każdego wariantu (/DEditionId=firma|gmail|otwarta).
 ;  Wynik (installer\Output):
 ;    ResInvestERP_SerwerFirma.exe     — wariant firma,
@@ -23,13 +23,16 @@
 ;  Składniki:
 ;   * Program (tryb lokalny)   — samodzielny plik HTML; dane w przeglądarce,
 ;                                logowanie lokalne, bez serwera i bez internetu.
-;   * Serwer (wielostanowiskowy) — ResInvest ERP Serwer: Node.js + PostgreSQL (strona kreatora „Baza danych”:
-;                                konto i baza programu, przeniesienie danych z SQLite przy aktualizacji;
-;                                SQLite pozostaje jako tryb awaryjny / jednostanowiskowy),
+;   * Serwer (wielostanowiskowy) — ResInvest ERP Serwer: Node.js 24 + PostgreSQL 17, obie części jako usługi Windows
+;                                (ResInvestERP, ResInvestERP-DB) uruchamiane razem z systemem, bez logowania.
+;                                Strona „Baza danych”: PostgreSQL 17 z instalatora (domyślnie), istniejący serwer
+;                                PostgreSQL firmy albo SQLite; dane z SQLite są przenoszone i sprawdzane,
 ;                                konta i sesje po stronie serwera, dziennik
 ;                                zmian z łańcuchem skrótów, kopie codzienne.
-;                                Dane: C:\ProgramData\ResInvestERP (nie są
-;                                usuwane przy odinstalowaniu). Poczta (zaproszenia,
+;                                Dane: C:\ProgramData\ResInvestERP i ResInvestERP-DB (dostęp: system,
+;                                administratorzy, konto usługi; nie są
+;                                usuwane przy odinstalowaniu).
+;  Instalacja cicha: /DBMODE=local|sqlite (nowa instalacja: domyślnie local; aktualizacja: bez zmiany bazy). Poczta (zaproszenia,
 ;                                reset hasła): C:\ProgramData\ResInvestERP\server.env
 ;                                — tworzony z .env.example tylko przy pierwszej instalacji.
 ; =========================================================================
@@ -67,6 +70,8 @@ SolidCompression=yes
 WizardStyle=modern
 ; 3.14: kreator na pełnym ekranie — okno skalowalne, maksymalizowane przy starcie (InitializeWizard)
 WizardResizable=yes
+; Node.js 24 i PostgreSQL 17: Windows 10 / Windows Server 2016 lub nowszy
+MinVersion=10.0
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 PrivilegesRequired=admin
@@ -84,13 +89,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Messages]
 ; ostatni ekran kreatora: jak zalogować się pierwszy raz (zależnie od wariantu)
 #if EditionAdmin != ""
-polish.FinishedLabel=Instalacja zakończona. Po kliknięciu „Zakończ” serwer uruchomi się i otworzy program (http://localhost:8080).%n%nPierwsze logowanie:%n   e-mail:  {#EditionAdmin}%n   hasło:  {#EditionAdminPassword}%nProgram poprosi o ustawienie własnego hasła.%n%nPoczta (zaproszenia, reset hasła): w programie Poczta → Konfiguracja poczty.%nInne komputery w sieci: http://<adres tego komputera>:8080
-czech.FinishedLabel=Instalace dokončena. Po kliknutí na „Dokončit“ se spustí server a otevře program (http://localhost:8080).%n%nPrvní přihlášení:%n   e-mail:  {#EditionAdmin}%n   heslo:  {#EditionAdminPassword}%nProgram vás požádá o nastavení vlastního hesla.%n%nPošta (pozvánky, obnova hesla): v programu Pošta → Nastavení pošty.
-english.FinishedLabel=Setup is complete. After you click Finish the server starts and opens the program (http://localhost:8080).%n%nFirst sign-in:%n   e-mail:  {#EditionAdmin}%n   password:  {#EditionAdminPassword}%nYou will be asked to set your own password.%n%nE-mail (invitations, password reset): in the program Mail → E-mail settings.
+polish.FinishedLabel=Instalacja zakończona. Serwer działa jako usługa Windows i uruchamia się razem z komputerem. Program: http://localhost:8080.%n%nPierwsze logowanie:%n   e-mail:  {#EditionAdmin}%n   hasło:  {#EditionAdminPassword}%nZaloguj się na tym komputerze — hasło startowe nie działa z innych komputerów, dopóki nie ustawisz własnego.%n%nPoczta (zaproszenia, reset hasła): w programie Poczta → Konfiguracja poczty.%nInne komputery w sieci: http://<adres tego komputera>:8080
+czech.FinishedLabel=Instalace dokončena. Server běží jako služba Windows a spouští se spolu s počítačem. Program: http://localhost:8080.%n%nPrvní přihlášení:%n   e-mail:  {#EditionAdmin}%n   heslo:  {#EditionAdminPassword}%nPřihlaste se na tomto počítači — počáteční heslo nefunguje z jiných počítačů, dokud si nenastavíte vlastní.%n%nPošta (pozvánky, obnova hesla): v programu Pošta → Nastavení pošty.
+english.FinishedLabel=Setup is complete. The server runs as a Windows service and starts together with the computer. Program: http://localhost:8080.%n%nFirst sign-in:%n   e-mail:  {#EditionAdmin}%n   password:  {#EditionAdminPassword}%nSign in on this computer — the start password does not work from other computers until you set your own.%n%nE-mail (invitations, password reset): in the program Mail → E-mail settings.
 #else
-polish.FinishedLabel=Instalacja zakończona. Po kliknięciu „Zakończ” serwer uruchomi się i otworzy program (http://localhost:8080).%n%nPierwsze uruchomienie: utwórz konto administratora (adres {#EditionDomains}) na ekranie, który się pojawi.%n%nPoczta (zaproszenia, reset hasła): w programie Poczta → Konfiguracja poczty.
-czech.FinishedLabel=Instalace dokončena. Po kliknutí na „Dokončit“ se spustí server a otevře program (http://localhost:8080).%n%nPrvní spuštění: vytvořte účet administrátora (adresa {#EditionDomains}).%n%nPošta: v programu Pošta → Nastavení pošty.
-english.FinishedLabel=Setup is complete. After you click Finish the server starts and opens the program (http://localhost:8080).%n%nFirst start: create the administrator account ({#EditionDomains}) on the screen that appears.%n%nE-mail: in the program Mail → E-mail settings.
+polish.FinishedLabel=Instalacja zakończona. Serwer działa jako usługa Windows i uruchamia się razem z komputerem. Program: http://localhost:8080.%n%nPierwsze uruchomienie: utwórz konto administratora (adres {#EditionDomains}) na ekranie, który się pojawi.%n%nPoczta (zaproszenia, reset hasła): w programie Poczta → Konfiguracja poczty.
+czech.FinishedLabel=Instalace dokončena. Server běží jako služba Windows a spouští se spolu s počítačem. Program: http://localhost:8080.%n%nPrvní spuštění: vytvořte účet administrátora (adresa {#EditionDomains}).%n%nPošta: v programu Pošta → Nastavení pošty.
+english.FinishedLabel=Setup is complete. The server runs as a Windows service and starts together with the computer. Program: http://localhost:8080.%n%nFirst start: create the administrator account ({#EditionDomains}) on the screen that appears.%n%nE-mail: in the program Mail → E-mail settings.
 #endif
 
 [CustomMessages]
@@ -101,7 +106,7 @@ english.DbTitle=PostgreSQL database
 polish.DbSub=Centralna baza programu: operacje, dokumenty, rejestry, historia, konta.
 czech.DbSub=Centrální databáze programu: operace, doklady, registry, historie, účty.
 english.DbSub=Central program database: operations, documents, registers, history, accounts.
-polish.DbDesc=PostgreSQL 14 lub nowszy musi być zainstalowany (na tym albo innym komputerze w sieci firmy). Z hasłem administratora PostgreSQL instalator sam utworzy konto i bazę programu (puste hasło konta programu = hasło losowe, zapisane tylko w server.env); hasło administratora nie jest nigdzie zapisywane. Przy aktualizacji dotychczasowe dane z SQLite zostaną przeniesione do PostgreSQL z kontrolą zgodności każdej tabeli — plik SQLite pozostaje bez zmian jako punkt powrotu. Gdy coś się nie uda, serwer działa dalej na SQLite i nic nie jest tracone.
+polish.DbDesc=PostgreSQL 14 lub nowszy musi być zainstalowany (na tym albo innym komputerze w sieci firmy; zalecany 17). Z hasłem administratora PostgreSQL instalator sam utworzy konto i bazę programu (puste hasło konta programu = hasło losowe, zapisane tylko w server.env); hasło administratora nie jest nigdzie zapisywane. Przy aktualizacji dotychczasowe dane z SQLite zostaną przeniesione do PostgreSQL z kontrolą zgodności każdej tabeli — plik SQLite pozostaje bez zmian jako punkt powrotu. Gdy coś się nie uda, serwer działa dalej na SQLite i nic nie jest tracone.
 czech.DbDesc=PostgreSQL 14 nebo novější musí být nainstalován (na tomto nebo jiném počítači v síti firmy). S heslem administrátora PostgreSQL instalátor sám vytvoří účet a databázi programu (prázdné heslo účtu programu = náhodné heslo uložené jen v server.env); heslo administrátora se nikam neukládá. Při aktualizaci se dosavadní data ze SQLite přenesou do PostgreSQL s kontrolou shody každé tabulky — soubor SQLite zůstává beze změn jako bod návratu. Když se něco nepodaří, server dál běží na SQLite a nic se neztratí.
 english.DbDesc=PostgreSQL 14 or newer must be installed (on this or another computer in the company network). With the PostgreSQL administrator password the installer creates the program account and database itself (empty program account password = random password stored only in server.env); the administrator password is not stored anywhere. On upgrade the existing SQLite data is moved to PostgreSQL with every table verified — the SQLite file stays unchanged as a fallback. If anything fails, the server keeps running on SQLite and nothing is lost.
 polish.DbHost=Serwer PostgreSQL (adres lub nazwa komputera):
@@ -128,6 +133,42 @@ english.DbAdminPass=PostgreSQL administrator password (not stored):
 polish.DbSqlite=Bez PostgreSQL — pozostań na SQLite (jedno stanowisko, tryb awaryjny)
 czech.DbSqlite=Bez PostgreSQL — zůstat na SQLite (jedno pracoviště, nouzový režim)
 english.DbSqlite=Without PostgreSQL — stay on SQLite (single workstation, fallback mode)
+polish.DbModeSub=Gdzie program ma przechowywać dane?
+czech.DbModeSub=Kam má program ukládat data?
+english.DbModeSub=Where should the program store its data?
+polish.DbModeDesc=Jeżeli na tym komputerze są już dane programu (SQLite), zostaną przeniesione i porównane. Dotychczasowy plik bazy pozostaje bez zmian.
+czech.DbModeDesc=Pokud jsou na tomto počítači již data programu (SQLite), budou přenesena a porovnána. Dosavadní soubor databáze zůstane beze změny.
+english.DbModeDesc=If this computer already holds program data (SQLite), it is moved and compared. The existing database file stays unchanged.
+polish.DbModeLocal=PostgreSQL 17 na tym komputerze (zalecane) — instalator przygotuje wszystko sam
+czech.DbModeLocal=PostgreSQL 17 na tomto počítači (doporučeno) — instalátor vše připraví sám
+english.DbModeLocal=PostgreSQL 17 on this computer (recommended) — the installer prepares everything
+polish.DbModeServer=Istniejący serwer PostgreSQL firmy — podam adres i hasło
+czech.DbModeServer=Existující firemní server PostgreSQL — zadám adresu a heslo
+english.DbModeServer=An existing company PostgreSQL server — I will enter the address and password
+polish.SvcBusy=Uruchamianie serwera (usługa Windows)…
+czech.SvcBusy=Spouštění serveru (služba Windows)…
+english.SvcBusy=Starting the server (Windows service)…
+polish.SvcFailed=Serwer nie uruchomił się. Dane są bezpieczne. Szczegóły: C:\ProgramData\ResInvestERP\logs\usluga.log. Ponowna próba: Menu Start → ResInvest ERP Serwer - uruchom.
+czech.SvcFailed=Server se nespustil. Data jsou v bezpečí. Podrobnosti: C:\ProgramData\ResInvestERP\logs\usluga.log. Nový pokus: nabídka Start → ResInvest ERP Server - spustit.
+english.SvcFailed=The server did not start. The data is safe. Details: C:\ProgramData\ResInvestERP\logs\usluga.log. To try again: Start menu → ResInvest ERP Server - start.
+polish.BackupFailed=Kopia bazy przed aktualizacją nie powiodła się (kod %1). Bez kopii nie będzie powrotu do poprzedniego stanu.%n%nCzy mimo to kontynuować aktualizację?
+czech.BackupFailed=Záloha databáze před aktualizací se nezdařila (kód %1). Bez zálohy nebude možný návrat k předchozímu stavu.%n%nPřesto pokračovat v aktualizaci?
+english.BackupFailed=The database backup before the upgrade failed (code %1). Without it there is no way back to the previous state.%n%nContinue with the upgrade anyway?
+polish.BackupStop=Aktualizacja przerwana: brak kopii bazy sprzed aktualizacji. Pliki programu i dane pozostały bez zmian.
+czech.BackupStop=Aktualizace přerušena: chybí záloha databáze před aktualizací. Soubory programu i data zůstaly beze změny.
+english.BackupStop=Upgrade stopped: there is no database backup from before the upgrade. Program files and data are unchanged.
+polish.StopFailed=Nie udało się zatrzymać usługi serwera (kod %1). Zatrzymaj usługę „ResInvest ERP Serwer” i uruchom instalator ponownie.
+czech.StopFailed=Službu serveru se nepodařilo zastavit (kód %1). Zastavte službu „ResInvest ERP Serwer“ a spusťte instalátor znovu.
+english.StopFailed=The server service could not be stopped (code %1). Stop the “ResInvest ERP Serwer” service and run the installer again.
+polish.LnkRestore=Przywróć bazę z kopii
+czech.LnkRestore=Obnovit databázi ze zálohy
+english.LnkRestore=Restore the database from a backup
+polish.LnkHttps=Włącz szyfrowanie HTTPS
+czech.LnkHttps=Zapnout šifrování HTTPS
+english.LnkHttps=Turn on HTTPS encryption
+polish.LnkKey=Szyfrowanie kopii w folderze firmy (klucz)
+czech.LnkKey=Šifrování záloh ve složce firmy (klíč)
+english.LnkKey=Encrypt backups in the company folder (key)
 polish.DbNeed=Podaj adres serwera PostgreSQL oraz hasło konta programu albo hasło administratora PostgreSQL.
 czech.DbNeed=Zadejte adresu serveru PostgreSQL a heslo účtu programu nebo heslo administrátora PostgreSQL.
 english.DbNeed=Enter the PostgreSQL server address and the program account password or the PostgreSQL administrator password.
@@ -186,9 +227,9 @@ english.TypeLocal=Program only (local mode)
 polish.TaskDesktop=Skrót na pulpicie
 czech.TaskDesktop=Zástupce na ploše
 english.TaskDesktop=Desktop shortcut
-polish.TaskAutostart=Uruchamiaj serwer przy logowaniu do Windows
-czech.TaskAutostart=Spouštět server při přihlášení do Windows
-english.TaskAutostart=Start the server when signing in to Windows
+polish.TaskAutostart=Uruchamiaj serwer razem z systemem Windows (usługa, bez logowania)
+czech.TaskAutostart=Spouštět server spolu se systémem Windows (služba, bez přihlášení)
+english.TaskAutostart=Start the server together with Windows (service, no sign-in needed)
 polish.TaskFirewall=Zezwól na dostęp z sieci lokalnej (zapora, port {#ServerPort})
 czech.TaskFirewall=Povolit přístup z místní sítě (brána firewall, port {#ServerPort})
 english.TaskFirewall=Allow access from the local network (firewall, port {#ServerPort})
@@ -234,9 +275,9 @@ english.LnkDocs=Manual (README)
 polish.RunLocal=Uruchom ResInvest ERP (tryb lokalny)
 czech.RunLocal=Spustit ResInvest ERP (místní režim)
 english.RunLocal=Start ResInvest ERP (local mode)
-polish.RunServer=Uruchom serwer i otwórz program
-czech.RunServer=Spustit server a otevřít program
-english.RunServer=Start the server and open the program
+polish.RunServer=Otwórz program
+czech.RunServer=Otevřít program
+english.RunServer=Open the program
 polish.Downgrade=Zainstalowana jest nowsza wersja ResInvest ERP (%1). Ten instalator zawiera wersję %2.%n%nInstalacja starszej wersji na nowszej bazie danych jest zablokowana. Aby wrócić do starszej wersji, przywróć kopię bazy „przed-aktualizacja” (instrukcja: docs\AKTUALIZACJE.md) i uruchom instalator z parametrem /ALLOWDOWNGRADE=1.
 czech.Downgrade=Je nainstalována novější verze ResInvest ERP (%1). Tento instalátor obsahuje verzi %2.%n%nInstalace starší verze na novější databázi je zablokována. Pro návrat obnovte zálohu „przed-aktualizacja” (návod: docs\AKTUALIZACJE.md) a spusťte instalátor s parametrem /ALLOWDOWNGRADE=1.
 english.Downgrade=A newer version of ResInvest ERP is installed (%1). This installer contains version %2.%n%nInstalling an older version over a newer database is blocked. To go back, restore the "przed-aktualizacja" database backup (see docs\AKTUALIZACJE.md) and run the installer with /ALLOWDOWNGRADE=1.
@@ -258,7 +299,7 @@ Name: "autostart"; Description: "{cm:TaskAutostart}"; GroupDescription: "{cm:Ser
 Name: "firewall"; Description: "{cm:TaskFirewall}"; GroupDescription: "{cm:ServerGroup}"; Components: server; Flags: unchecked
 
 [Dirs]
-Name: "{commonappdata}\ResInvestERP"; Components: server; Permissions: users-modify; Flags: uninsneveruninstall
+Name: "{commonappdata}\ResInvestERP"; Components: server; Flags: uninsneveruninstall
 
 [Files]
 ; --- program (tryb lokalny; ten sam plik serwuje serwer) ---
@@ -292,6 +333,9 @@ Source: "..\.env.example"; DestDir: "{app}\config"; Components: server; Flags: i
 Source: "build\{#EditionId}\server.env"; DestDir: "{commonappdata}\ResInvestERP"; DestName: "server.env"; Components: server; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "runtime\node.exe"; DestDir: "{app}\runtime"; Components: server; Flags: ignoreversion
 Source: "runtime\LICENSE-node.txt"; DestDir: "{app}\runtime"; Components: server; Flags: ignoreversion skipifsourcedoesntexist
+Source: "service\riw-service.exe"; DestDir: "{app}\runtime"; Components: server; Flags: ignoreversion
+Source: "runtime\pgsql\*"; DestDir: "{app}\pgsql"; Components: server; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "runtime\VC_redist.x64.exe"; DestDir: "{tmp}"; Components: server; Flags: deleteafterinstall; Check: NeedsVcRuntime
 Source: "scripts\*.cmd"; DestDir: "{app}"; Components: server; Flags: ignoreversion
 
 [INI]
@@ -304,21 +348,23 @@ Name: "{group}\{cm:LnkOpen}"; Filename: "{app}\ResInvestERP-Otworz.cmd"; Paramet
 Name: "{group}\{cm:LnkBackup}"; Filename: "{app}\ResInvestERP-Kopia.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
 Name: "{group}\{cm:LnkCheck}"; Filename: "{app}\ResInvestERP-Kontrola.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
 Name: "{group}\{cm:LnkData}"; Filename: "{commonappdata}\ResInvestERP"; Components: server
-Name: "{group}\{cm:LnkEnv}"; Filename: "{sys}\notepad.exe"; Parameters: """{commonappdata}\ResInvestERP\server.env"""; Components: server
+Name: "{group}\{cm:LnkEnv}"; Filename: "{app}\ResInvestERP-Ustawienia.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
+Name: "{group}\{cm:LnkRestore}"; Filename: "{app}\ResInvestERP-Przywroc.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
+Name: "{group}\{cm:LnkHttps}"; Filename: "{app}\ResInvestERP-HTTPS.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
 Name: "{group}\{cm:LnkDocs}"; Filename: "{app}\README.md"; Components: app
 #if EditionShare != ""
 ; wariant z folderem firmy (udział sieciowy): program dla pracowników i druga kopia bazy; baza zostaje lokalnie
 Name: "{group}\{cm:LnkShare}"; Filename: "{#EditionShare}"; Components: server
 Name: "{group}\{cm:LnkPublish}"; Filename: "{app}\ResInvestERP-Udzial.cmd"; Parameters: """{#EditionShare}"""; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
+Name: "{group}\{cm:LnkKey}"; Filename: "{app}\ResInvestERP-KluczKopii.cmd"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Components: server
 #endif
 Name: "{group}\{cm:UninstallProgram,{#AppName}}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{cm:LnkLocal}"; Filename: "{app}\ResInvest_ERP.html"; Tasks: desktopicon; IconFilename: "{app}\ric.ico"; Components: app and not server
 Name: "{autodesktop}\{cm:LnkOpen}"; Filename: "{app}\ResInvestERP-Otworz.cmd"; Parameters: "{#AppURL}"; WorkingDir: "{app}"; IconFilename: "{app}\ric.ico"; Flags: runminimized; Tasks: desktopicon; Components: server
-Name: "{commonstartup}\{cm:LnkServer}"; Filename: "{app}\ResInvestERP-Serwer.cmd"; Parameters: "--no-open"; WorkingDir: "{app}"; Flags: runminimized; IconFilename: "{app}\ric.ico"; Tasks: autostart
 
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""ResInvest ERP Serwer"" dir=in action=allow protocol=TCP localport={#ServerPort} profile=private,domain"; Flags: runhidden; Tasks: firewall
-Filename: "{app}\ResInvestERP-Serwer.cmd"; WorkingDir: "{app}"; Description: "{cm:RunServer}"; Flags: postinstall skipifsilent nowait runminimized; Components: server
+Filename: "{app}\ResInvestERP-Otworz.cmd"; Parameters: "{#AppURL}"; WorkingDir: "{app}"; Description: "{cm:RunServer}"; Flags: postinstall skipifsilent nowait runminimized runasoriginaluser; Components: server
 Filename: "{app}\ResInvest_ERP.html"; Description: "{cm:RunLocal}"; Flags: shellexec postinstall skipifsilent nowait unchecked; Components: app
 #if EditionShare != ""
 ; publikacja w folderze firmy jako zalogowany użytkownik (dostęp do udziału przez VPN), nie jako administrator instalatora
@@ -327,9 +373,17 @@ Filename: "{app}\ResInvestERP-Udzial.cmd"; Parameters: """{#EditionShare}"""; Wo
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ResInvest ERP Serwer"""; Flags: runhidden; RunOnceId: "fw"; Tasks: firewall
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /FI ""WINDOWTITLE eq ResInvest ERP Serwer*"""; Flags: runhidden; RunOnceId: "stop"; Components: server
+; najpierw serwer (czyste zatrzymanie), potem ostatnia kopia bazy, na końcu usługi; dane i kopie zostają na dysku
+Filename: "{app}\runtime\riw-service.exe"; Parameters: "stop ResInvestERP"; Flags: runhidden; RunOnceId: "stop"; Components: server
+Filename: "{app}\runtime\node.exe"; Parameters: "--disable-warning=ExperimentalWarning ""{app}\server\riw-server.mjs"" --data ""{commonappdata}\ResInvestERP"" --backup-now"; WorkingDir: "{app}"; Flags: runhidden; RunOnceId: "backup"; Components: server
+Filename: "{app}\runtime\riw-service.exe"; Parameters: "remove ResInvestERP"; Flags: runhidden; RunOnceId: "svc"; Components: server
+Filename: "{app}\runtime\riw-service.exe"; Parameters: "remove ResInvestERP-DB"; Flags: runhidden; RunOnceId: "svcdb"; Components: server
 
 [InstallDelete]
+; 1.0.0: serwer jest usługą Windows — skrót autostartu z poprzednich wersji (start przy logowaniu) usuwany
+Type: files; Name: "{commonstartup}\ResInvest ERP Serwer - uruchom.lnk"
+Type: files; Name: "{commonstartup}\ResInvest ERP Server - spustit.lnk"
+Type: files; Name: "{commonstartup}\ResInvest ERP Server - start.lnk"
 ; 3.13: skrót do server.env ma nową nazwę (poczta ustawiana w programie: Poczta → Konfiguracja poczty)
 Type: files; Name: "{group}\Konfiguracja poczty i adresu (server.env).lnk"
 Type: files; Name: "{group}\Nastavení pošty a adresy (server.env).lnk"
@@ -356,6 +410,7 @@ Type: files; Name: "{commonstartup}\ResInvest ERP (server) — open in browser.l
 
 [UninstallDelete]
 Type: files; Name: "{app}\ResInvest ERP (serwer).url"
+Type: files; Name: "{app}\config\adres-serwera.txt"
 
 [Registry]
 ; numeracja wersji od 1.0.0 (epoka 2) — odróżnia nową linię od dawnej 3.x przy kontroli instalacji starszej wersji
@@ -415,6 +470,9 @@ begin
   end;
 end;
 
+var
+  WasInstalled: Boolean;
+
 function EnvFile(): String;
 begin
   Result := ExpandConstant('{commonappdata}\ResInvestERP\server.env');
@@ -436,29 +494,59 @@ begin
   end;
 end;
 
+{ riw-service.exe (usługi Windows): kod wyjścia; 0 = wykonano }
+function Svc(Args: String): Integer;
+begin
+  if not Exec(ExpandConstant('{app}\runtime\riw-service.exe'), Args, '', SW_HIDE, ewWaitUntilTerminated, Result) then Result := -1;
+end;
+
+function RiwServer(Args: String): Integer;
+begin
+  if not Exec(ExpandConstant('{app}\runtime\node.exe'), '--disable-warning=ExperimentalWarning "' + ExpandConstant('{app}\server\riw-server.mjs') + '" --data "' +
+    ExpandConstant('{commonappdata}\ResInvestERP') + '" ' + Args, ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Result) then Result := -1;
+end;
+
+{ Visual C++ Runtime 14.30+ (x64) — wymagany przez PostgreSQL 17 }
+function NeedsVcRuntime(): Boolean;
+var I, M: Cardinal;
+begin
+  Result := not (RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Installed', I) and (I = 1) and
+    RegQueryDWordValue(HKLM64, 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64', 'Minor', M) and (M >= 30));
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
-var Old, Node, Srv, Data: String; Code: Integer;
+var Old, Data: String; Code: Integer;
 begin
   Result := '';
   Old := InstalledVersion();
+  WasInstalled := Old <> '';
   if Old = '' then Exit;
   WizardForm.PreparingLabel.Caption := FmtMessage(CustomMessage('Upgrading'), [Old, '{#AppVersion}']);
-  { serwer uruchomiony skrótem ma tytuł okna „ResInvest ERP Serwer” }
+  { wersje sprzed usługi: serwer uruchomiony skrótem ma tytuł okna „ResInvest ERP Serwer” }
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /FI "WINDOWTITLE eq ResInvest ERP Serwer*"', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Sleep(1500);
-  Node := ExpandConstant('{app}\runtime\node.exe');
-  Srv := ExpandConstant('{app}\server\riw-server.mjs');
+  if FileExists(ExpandConstant('{app}\runtime\riw-service.exe')) then begin
+    Code := Svc('stop ResInvestERP');
+    if Code <> 0 then begin Result := FmtMessage(CustomMessage('StopFailed'), [IntToStr(Code)]); Exit; end;
+  end else Sleep(1500);
   Data := ExpandConstant('{commonappdata}\ResInvestERP');
-  { kopia bazy przed aktualizacją: SQLite albo PostgreSQL (DB_DRIVER=postgres w server.env) }
-  if FileExists(Node) and FileExists(Srv) and (FileExists(Data + '\resinvest.sqlite') or (Lowercase(EnvValue('DB_DRIVER')) = 'postgres')) then
-    Exec(Node, '--disable-warning=ExperimentalWarning "' + Srv + '" --data "' + Data + '" --backup-now', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
+  { kopia bazy przed aktualizacją: SQLite albo PostgreSQL (DB_DRIVER=postgres w server.env; usługa bazy jeszcze działa) }
+  if FileExists(ExpandConstant('{app}\runtime\node.exe')) and FileExists(ExpandConstant('{app}\server\riw-server.mjs')) and
+    (FileExists(Data + '\resinvest.sqlite') or (Lowercase(EnvValue('DB_DRIVER')) = 'postgres')) then begin
+    Code := RiwServer('--backup-now');
+    if (Code <> 0) and (SuppressibleMsgBox(FmtMessage(CustomMessage('BackupFailed'), [IntToStr(Code)]), mbError, MB_YESNO or MB_DEFBUTTON2, IDNO) <> IDYES) then begin
+      Svc('start ResInvestERP');
+      Result := CustomMessage('BackupStop');
+      Exit;
+    end;
+  end;
+  if FileExists(ExpandConstant('{app}\runtime\riw-service.exe')) then Svc('stop ResInvestERP-DB');
 end;
 
 { ===================== 3.13: strona „Poczta” kreatora ===================== }
 var
   MailPage: TInputQueryWizardPage;
   DbPage: TInputQueryWizardPage;
-  DbSqlite: TNewCheckBox;
+  DbMode: TInputOptionWizardPage;
 
 function JsonEsc(S: String): String;
 begin
@@ -506,8 +594,14 @@ procedure InitializeWizard();
 var V: String;
 begin
   FullScreenWizard();
-  { 3.15: strona „Baza danych” — przed stroną „Poczta” }
-  DbPage := CreateInputQueryPage(wpSelectTasks, CustomMessage('DbTitle'), CustomMessage('DbSub'), CustomMessage('DbDesc'));
+  { strona „Baza danych”: wybór miejsca, a dla istniejącego serwera — druga strona z adresem i hasłami }
+  DbMode := CreateInputOptionPage(wpSelectTasks, CustomMessage('DbTitle'), CustomMessage('DbModeSub'), CustomMessage('DbModeDesc'), True, False);
+  DbMode.Add(CustomMessage('DbModeLocal'));
+  DbMode.Add(CustomMessage('DbModeServer'));
+  DbMode.Add(CustomMessage('DbSqlite'));
+  DbMode.SelectedValueIndex := 0;
+  DbMode.SubCaptionLabel.Anchors := [akLeft, akTop, akRight];
+  DbPage := CreateInputQueryPage(DbMode.ID, CustomMessage('DbTitle'), CustomMessage('DbSub'), CustomMessage('DbDesc'));
   DbPage.Add(CustomMessage('DbHost'), False);
   DbPage.Add(CustomMessage('DbPort'), False);
   DbPage.Add(CustomMessage('DbName'), False);
@@ -521,15 +615,6 @@ begin
   V := EnvValue('DB_NAME'); if V = '' then V := 'resinvest'; DbPage.Values[2] := V;
   V := EnvValue('DB_USER'); if V = '' then V := 'resinvest_app'; DbPage.Values[3] := V;
   DbPage.Values[5] := 'postgres';
-  DbSqlite := TNewCheckBox.Create(DbPage);
-  DbSqlite.Parent := DbPage.Surface;
-  DbSqlite.Left := DbPage.Edits[6].Left;
-  DbSqlite.Top := DbPage.Edits[6].Top + DbPage.Edits[6].Height + ScaleY(14);
-  DbSqlite.Width := DbPage.SurfaceWidth - DbSqlite.Left;
-  DbSqlite.Height := ScaleY(20);
-  DbSqlite.Anchors := [akLeft, akTop, akRight];
-  DbSqlite.Caption := CustomMessage('DbSqlite');
-  DbSqlite.Checked := False;
   MailPage := CreateInputQueryPage(DbPage.ID, CustomMessage('MailTitle'), CustomMessage('MailSub'), CustomMessage('MailDesc'));
   MailPage.Add(CustomMessage('MailHost'), False);
   MailPage.Add(CustomMessage('MailPort'), False);
@@ -552,14 +637,16 @@ begin
   if (MailPage <> nil) and (PageID = MailPage.ID) then
     Result := (not WizardIsComponentSelected('server')) or (EnvValue('SMTP_PASS') <> '');
   { strona „Baza danych” tylko dla serwera i tylko wtedy, gdy serwer nie pracuje jeszcze na PostgreSQL }
-  if (DbPage <> nil) and (PageID = DbPage.ID) then
+  if (DbMode <> nil) and (PageID = DbMode.ID) then
     Result := (not WizardIsComponentSelected('server')) or (Lowercase(EnvValue('DB_DRIVER')) = 'postgres');
+  if (DbPage <> nil) and (PageID = DbPage.ID) then
+    Result := (not WizardIsComponentSelected('server')) or (Lowercase(EnvValue('DB_DRIVER')) = 'postgres') or (DbMode.SelectedValueIndex <> 1);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
 begin
   Result := True;
-  if (DbPage <> nil) and (CurPageID = DbPage.ID) and (not DbSqlite.Checked) then
+  if (DbPage <> nil) and (CurPageID = DbPage.ID) then
     if (Trim(DbPage.Values[0]) = '') or ((DbPage.Values[4] = '') and (DbPage.Values[6] = '')) then begin
       MsgBox(CustomMessage('DbNeed'), mbError, MB_OK);
       Result := False;
@@ -572,34 +659,77 @@ begin
     end;
 end;
 
-{ 3.15: po skopiowaniu plików — konto i baza programu, połączenie, server.env i przeniesienie danych z SQLite
-  (serwer: --db-setup). Hasła trafiają do pliku w folderze tymczasowym instalatora (usuwany od razu),
+{ Miejsce danych: wybór w kreatorze albo /DBMODE=local|sqlite. Cicha aktualizacja bez parametru nie zmienia bazy.
+  „keep” = serwer pracuje już na PostgreSQL (odświeżenie usługi bazy z instalatora; zewnętrzny serwer bez zmian). }
+function DbChoice(): String;
+begin
+  if Lowercase(EnvValue('DB_DRIVER')) = 'postgres' then begin Result := 'keep'; Exit; end;
+  Result := Lowercase(ExpandConstant('{param:DBMODE|}'));
+  if Result <> '' then Exit;
+  if WizardSilent() then begin if WasInstalled then Result := 'sqlite' else Result := 'local'; Exit; end;
+  case DbMode.SelectedValueIndex of
+    0: Result := 'local';
+    1: Result := 'server';
+  else Result := 'sqlite';
+  end;
+end;
+
+{ Po skopiowaniu plików: PostgreSQL 17 z instalatora (serwer: --pg-setup) albo połączenie z istniejącym serwerem (--db-setup),
+  zapis server.env i przeniesienie danych z SQLite. Hasła trafiają do pliku w folderze tymczasowym instalatora (usuwany od razu),
   nie do wiersza poleceń. Każdy błąd zostawia serwer na dotychczasowej bazie. }
 procedure SaveDbSettings();
-var J, R: TArrayOfString; F, Res, Node, Srv, Data, Msg, Mode: String; Code, I: Integer;
+var J, R: TArrayOfString; F, Res, Msg, Mode: String; Code, I: Integer;
 begin
-  if (DbPage = nil) or WizardSilent() or (not WizardIsComponentSelected('server')) then Exit;
-  if Lowercase(EnvValue('DB_DRIVER')) = 'postgres' then Exit;
-  Node := ExpandConstant('{app}\runtime\node.exe');
-  Srv := ExpandConstant('{app}\server\riw-server.mjs');
-  Data := ExpandConstant('{commonappdata}\ResInvestERP');
+  Mode := DbChoice();
+  if Mode = 'sqlite' then Exit;
   F := ExpandConstant('{tmp}\db-setup.json');
   Res := ExpandConstant('{tmp}\db-setup.txt');
-  if DbSqlite.Checked then Mode := 'sqlite' else Mode := 'postgres';
-  SetArrayLength(J, 1);
-  J[0] := '{"mode":"' + Mode + '","host":"' + JsonEsc(Trim(DbPage.Values[0])) + '","port":"' + JsonEsc(Trim(DbPage.Values[1])) +
-    '","database":"' + JsonEsc(Trim(DbPage.Values[2])) + '","user":"' + JsonEsc(Trim(DbPage.Values[3])) + '","password":"' + JsonEsc(DbPage.Values[4]) +
-    '","adminUser":"' + JsonEsc(Trim(DbPage.Values[5])) + '","adminPassword":"' + JsonEsc(DbPage.Values[6]) + '","resultFile":"' + JsonEsc(Res) + '"}';
-  SaveStringsToUTF8File(F, J, False);
   WizardForm.StatusLabel.Caption := CustomMessage('DbBusy');
-  Exec(Node, '--disable-warning=ExperimentalWarning "' + Srv + '" --data "' + Data + '" --db-setup "' + F + '"', ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Code);
+  SetArrayLength(J, 1);
+  if Mode = 'server' then
+    J[0] := '{"mode":"postgres","host":"' + JsonEsc(Trim(DbPage.Values[0])) + '","port":"' + JsonEsc(Trim(DbPage.Values[1])) +
+      '","database":"' + JsonEsc(Trim(DbPage.Values[2])) + '","user":"' + JsonEsc(Trim(DbPage.Values[3])) + '","password":"' + JsonEsc(DbPage.Values[4]) +
+      '","adminUser":"' + JsonEsc(Trim(DbPage.Values[5])) + '","adminPassword":"' + JsonEsc(DbPage.Values[6]) + '","resultFile":"' + JsonEsc(Res) + '"}'
+  else begin
+    J[0] := '{"resultFile":"' + JsonEsc(Res) + '"}';
+    if NeedsVcRuntime() and FileExists(ExpandConstant('{tmp}\VC_redist.x64.exe')) then begin
+      Exec(ExpandConstant('{tmp}\VC_redist.x64.exe'), '/install /quiet /norestart', '', SW_HIDE, ewWaitUntilTerminated, Code);
+      Log('Visual C++ Runtime: kod ' + IntToStr(Code));
+    end;
+  end;
+  SaveStringsToUTF8File(F, J, False);
+  if Mode = 'server' then Code := RiwServer('--db-setup "' + F + '"') else Code := RiwServer('--pg-setup "' + F + '"');
   DeleteFile(F);
   Msg := '';
   if LoadStringsFromFile(Res, R) then
     for I := 0 to GetArrayLength(R) - 1 do Msg := Msg + R[I] + #13#10;
   DeleteFile(Res);
-  if Code = 0 then MsgBox(Msg, mbInformation, MB_OK)
-  else MsgBox(Msg + #13#10 + CustomMessage('DbFailed'), mbError, MB_OK);
+  Log('Baza danych (' + Mode + '), kod ' + IntToStr(Code) + ': ' + Msg);
+  if Code <> 0 then SuppressibleMsgBox(Msg + #13#10 + CustomMessage('DbFailed'), mbError, MB_OK, IDOK)
+  else if (Mode <> 'keep') and (not WizardSilent()) then MsgBox(Msg, mbInformation, MB_OK);
+end;
+
+{ Usługa serwera: start razem z systemem (zadanie „autostart”), dostęp do folderu danych tylko dla systemu, administratorów
+  i konta usługi, uruchomienie i sprawdzenie, że serwer odpowiada }
+procedure StartServer();
+var L: TArrayOfString; Mode: String; Code: Integer;
+begin
+  WizardForm.StatusLabel.Caption := CustomMessage('SvcBusy');
+  if EnvValue('APP_URL') <> '' then begin
+    SetArrayLength(L, 1); L[0] := EnvValue('APP_URL');
+    SaveStringsToFile(ExpandConstant('{app}\config\adres-serwera.txt'), L, False);
+  end;
+  if WizardIsTaskSelected('autostart') then Mode := 'auto' else Mode := 'manual';
+  Code := Svc('app-install ' + Mode);
+  Log('Usługa ResInvestERP: kod ' + IntToStr(Code));
+  if Code = 0 then begin
+    Code := Svc('protect ResInvestERP "' + ExpandConstant('{commonappdata}\ResInvestERP') + '"');
+    Log('Uprawnienia folderu danych: kod ' + IntToStr(Code));
+    Code := Svc('start ResInvestERP');
+    if Code = 0 then Code := RiwServer('--wait-ready 90');
+  end;
+  Log('Serwer odpowiada: kod ' + IntToStr(Code));
+  if Code <> 0 then SuppressibleMsgBox(CustomMessage('SvcFailed'), mbError, MB_OK, IDOK);
 end;
 
 { Po skopiowaniu plików: zapis do server.env przez serwer (--mail-setup) i wiadomość testowa na adres skrzynki.
@@ -632,7 +762,10 @@ end;
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then begin
-    SaveDbSettings();
-    SaveMailSettings();
+    if WizardIsComponentSelected('server') then begin
+      SaveDbSettings();
+      SaveMailSettings();
+      StartServer();
+    end;
   end;
 end;

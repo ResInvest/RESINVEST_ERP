@@ -51,7 +51,7 @@ export function readBody(req, limit = 60 * 1024 * 1024) {
     if (Number(req.headers["content-length"] || 0) > limit) { reject(new Error("too large")); req.resume(); return; }
     const chunks = []; let n = 0;
     req.on("data", c => { n += c.length; if (n > limit) { reject(new Error("too large")); req.destroy(); } else chunks.push(c); });
-    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch (e) { reject(e); } });
+    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch (e) { reject(Object.assign(new Error("bad json"), { code: "BAD_JSON" })); } });
     req.on("error", reject);
   });
 }
@@ -67,4 +67,3 @@ export function readRaw(req, limit) {
   });
 }
 export const cookies = req => Object.fromEntries(String(req.headers.cookie || "").split(";").map(x => x.trim().split("=")).filter(x => x[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join("="))]));
-export const ipOf = req => (req.socket.remoteAddress || "").replace(/^::ffff:/, "");

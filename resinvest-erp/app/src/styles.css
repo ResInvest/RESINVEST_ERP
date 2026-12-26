@@ -1765,3 +1765,8 @@ tr.ynext-row td:first-child{box-shadow:inset 4px 0 0 #22C55E} tr.ybest td{backgr
 .cee-full td{font-size:12px}
 @media print{.cee-full th.cee-p,.cee-full th.cee-r,.cee-full th.cee-s{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
 .scan-printall{display:flex;justify-content:flex-end;margin:6px 0 8px}
+
+/* logowanie dwuetapowe: kod QR zawsze na białym tle, kody zapasowe */
+.tfa-qr{display:flex;justify-content:center}
+.tfa-qr svg{border-radius:8px;max-width:100%;height:auto}
+.tfa-codes{margin:0;padding:var(--s-3,12px);border:1px solid var(--border);border-radius:8px;columns:2;line-height:1.9;white-space:pre-wrap}

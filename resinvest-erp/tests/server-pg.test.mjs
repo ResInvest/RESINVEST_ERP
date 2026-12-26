@@ -62,13 +62,15 @@ test("kopie zapasowe przez API i z wiersza poleceń przy działającym serwerze;
   const c = await login(...ADMIN);
   const r = await c.post("/api/backups"); assert.equal(r.status, 200); assert.match(r.data.name, /^resinvest-\d{8}-\d{6}-manual\.sqlite$/);
   const list = (await c.get("/api/backups")).data; assert.ok(list.backups.some(b => b.name === r.data.name)); assert.ok(list.last);
-  const dl = await fetch(srv.base + "/api/backups/" + r.data.name, { headers: { cookie: c.cookie() } });
-  assert.equal(dl.status, 200); const buf = Buffer.from(await dl.arrayBuffer()); assert.equal(buf.subarray(0, 15).toString(), "SQLite format 3");
   // kopia jest pełną bazą w formacie serwera: te same liczby rekordów co w PostgreSQL
   const lite = new DatabaseSync(join(dir, "backups", r.data.name), { readOnly: true });
   assert.equal(String(lite.prepare("SELECT COUNT(*) AS n FROM rows").get().n), (await q("SELECT COUNT(*) AS n FROM rows"))[0].n);
   assert.equal(String(lite.prepare("SELECT COUNT(*) AS n FROM journal").get().n), (await q("SELECT COUNT(*) AS n FROM journal"))[0].n);
   assert.equal(lite.prepare("PRAGMA integrity_check").get().integrity_check, "ok"); lite.close();
+  // pobranie pliku (po porównaniu — zapisuje wpis BACKUP_DOWNLOADED w audycie)
+  const dl = await fetch(srv.base + "/api/backups/" + r.data.name, { headers: { cookie: c.cookie() } });
+  assert.equal(dl.status, 200); const buf = Buffer.from(await dl.arrayBuffer()); assert.equal(buf.subarray(0, 15).toString(), "SQLite format 3");
+  assert.equal((await q("SELECT COUNT(*) AS n FROM rows WHERE coll = 'audit' AND json LIKE '%BACKUP_DOWNLOADED%'"))[0].n, "1");
   const chk = runNode(["server/riw-server.mjs", "--check"], { env: Object.assign({ RIW_DATA: dir }, pgEnv) }); assert.equal(chk.code, 0, chk.err + chk.out);
   const cli = runNode(["server/riw-server.mjs", "--backup-now"], { env: Object.assign({ RIW_DATA: dir }, pgEnv) }); assert.equal(cli.code, 0, cli.err);
   assert.equal((await client(srv.base).get("/api/health")).data.ok, true, "serwer pracuje dalej");

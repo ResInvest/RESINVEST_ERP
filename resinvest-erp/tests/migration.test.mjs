@@ -169,7 +169,7 @@ test("starsza baza (kolejka poczty sprzed 3.5, bez kolumn kind/subject/…) i zn
   const r = tool(["migrate", "--data", work, "--confirm"], db); assert.equal(r.code, 0, r.out);
   const j = JSON.parse(r.out);
   assert.equal(j.nulCharactersRemoved, 1);
-  // node:sqlite zwraca tekst do znaku NUL — serwer na SQLite widzi „Agent”; ta sama wartość trafia do PostgreSQL
+  // wartość jest obcinana w miejscu znaku NUL — jak przy zapisie przez serwer do obu silników
   assert.equal((await adminQuery("SELECT ua FROM sessions", [], db.name)).rows[0].ua, "Agent");
   const o = (await adminQuery("SELECT kind, attempts, subject FROM outbox WHERE id = 1", [], db.name)).rows[0];
   assert.deepEqual([o.kind, o.attempts, o.subject], ["auth", 0, null], "wartości domyślne jak po ALTER TABLE w SQLite");

@@ -14,7 +14,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, renameSync, unlinkSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { TABLES, PG_DDL, PG_TYPE, SQLITE_DDL, OUTBOX_EXTRA } from "./schema.mjs";
+import { TABLES, PG_DDL, PG_TYPE, SQLITE_DDL, OUTBOX_EXTRA, cutNul } from "./schema.mjs";
 import { LOCK_CLASS } from "./postgres.mjs";
 
 /** Wartości kolumn nieobecnych w starszych bazach SQLite (kolejka poczty sprzed 3.5). */
@@ -23,13 +23,15 @@ const sha = s => createHash("sha256").update(s).digest("hex");
 const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
 /**
- * Znak NUL w tekście: PostgreSQL go nie przechowuje, a sterownik node:sqlite zwraca taki tekst tylko do znaku NUL
- * (tak też widzi go serwer pracujący na SQLite). Przenoszona jest więc wartość widoczna dla programu; liczba takich
- * wartości trafia do raportu (countNul). Poniższe czyszczenie to dodatkowe zabezpieczenie.
+ * Znak NUL w tekście: PostgreSQL go nie przechowuje. Tekst jest obcinany w miejscu znaku NUL — tak samo, jak robi to
+ * serwer przy zapisie do obu silników (cutNul). Node.js 22 obcinał taki tekst już przy odczycie z SQLite, Node.js 24
+ * zwraca go w całości, dlatego obcięcie jest wykonywane tutaj. Liczbę takich wartości podaje countNul (raport).
  */
 function clean(v, stats) {
-  if (typeof v === "string" && v.includes("\u0000")) { if (stats) stats.nul++; return v.replaceAll("\u0000", ""); }
-  return v;
+  if (typeof v !== "string") return v;
+  const out = cutNul(v);
+  if (stats && out !== v) stats.nul++;
+  return out;
 }
 function norm(type, v, stats) {
   if (v === null || v === undefined) return null;
@@ -74,9 +76,9 @@ export function countNul(db) {
 }
 /** Odcisk bazy SQLite: { tabela: { count, sha256 } } + liczba wartości tekstowych ze znakiem NUL. */
 export function fingerprintSqlite(db) {
-  const raw = db.raw || db, stats = { nul: 0 }, out = {};
-  for (const t of TABLES) out[t.name] = tableDigest(t, sqliteRows(raw, t, stats));
-  return { tables: out, nul: stats.nul + countNul(raw) };
+  const raw = db.raw || db, out = {};
+  for (const t of TABLES) out[t.name] = tableDigest(t, sqliteRows(raw, t));
+  return { tables: out, nul: countNul(raw) };
 }
 
 /** Wiersze tabeli PostgreSQL porcjami (kursor w bieżącej transakcji). */

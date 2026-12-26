@@ -62,8 +62,13 @@ przeglądarki ──HTTP──▶ riw-server.mjs ──▶ Store (core.mjs) ─�
 
 To jest zalecana droga — migrację produkcyjną wykonuje instalator na serwerze firmy.
 
+> **Od 1.0.0 najprościej:** strona „Baza danych” → **PostgreSQL 17 na tym komputerze**. Instalator zakłada bazę w
+> `C:\ProgramData\ResInvestERP-DB\17` (tylko 127.0.0.1, SCRAM-SHA-256, sumy kontrolne stron), usługę `ResInvestERP-DB`
+> i przenosi dane z SQLite. Hasło administratora bazy: `C:\ProgramData\ResInvestERP-DB\administrator-bazy.env`.
+> Punkty poniżej dotyczą **istniejącego serwera PostgreSQL firmy**.
+
 1. **PostgreSQL 14+** zainstalowany na serwerze firmy albo na innym komputerze w sieci (instalator EDB dla Windows;
-   zalecany 16 lub 17). Zapamiętaj hasło konta `postgres` ustawione podczas jego instalacji.
+   zalecany 17). Zapamiętaj hasło konta `postgres` ustawione podczas jego instalacji.
 2. Uruchom `ResInvestERP_SerwerFirma.exe` (3.15). Instalator zatrzymuje serwer i robi kopię bazy (jak dotychczas).
 3. Strona **„Baza danych PostgreSQL”**:
 
@@ -94,7 +99,7 @@ To jest zalecana droga — migrację produkcyjną wykonuje instalator na serwerz
 Przeniesienie danych z **innego systemu** (nie z SQLite programu): po instalacji administrator wpisuje stany magazynów
 RiC Zabrze, RiC Brąszewice i RiC Rokitki w **Kartoteki → Stany początkowe** (dokument „Bilans otwarcia”).
 
-Instalacja cicha (`/VERYSILENT`) pomija stronę „Baza danych” i nie zmienia silnika bazy.
+Instalacja cicha: `/DBMODE=local` (PostgreSQL 17 z instalatora) albo `/DBMODE=sqlite`.
 Baza na innym komputerze: w `pg_hba.conf` dopuść tylko adres serwera ERP (`hostssl resinvest resinvest_app <adres>/32
 scram-sha-256`), włącz `ssl = on` i ustaw w `server.env` `DB_SSL=verify-full` (albo co najmniej `require`).
 

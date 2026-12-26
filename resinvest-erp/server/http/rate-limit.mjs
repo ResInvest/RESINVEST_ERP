@@ -13,6 +13,8 @@ export function createWindowLimiter() {
       arr.push(now); hits.set(key, arr);
       return arr.length > max;
     },
+    /** Liczba zdarzeń klucza w oknie — bez rejestrowania nowego. */
+    count(key, minutes) { const now = Date.now(); return (hits.get(key) || []).filter(x => now - x < minutes * 60000).length; },
     /** Usuwa klucze bez zdarzeń w najdłuższym używanym oknie (wywoływane okresowo — pamięć nie rośnie z liczbą adresów). */
     prune() {
       const now = Date.now(), win = maxMinutes * 60000;

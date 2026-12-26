@@ -1,4 +1,4 @@
-# Uwierzytelnianie — ResInvest ERP 3.2
+# Uwierzytelnianie — ResInvest ERP 1.0.0
 
 Dokument opisuje logowanie, sesje, zaproszenia, reset hasła i potwierdzanie adresu e-mail.
 Role, uprawnienia i dostęp do magazynów opisuje [USERS_AND_ROLES.md](USERS_AND_ROLES.md),
@@ -7,7 +7,7 @@ konfigurację poczty — [EMAIL_SETUP.md](EMAIL_SETUP.md), zabezpieczenia — [S
 ## 1. Architektura (wariant A)
 
 Wymagania zakładały Supabase Auth + NestJS. Po audycie wybrano **wariant A**: rozbudowę istniejącego
-serwera ResInvest ERP (Node.js ≥ 22.13 + SQLite) bez zewnętrznej usługi uwierzytelniania.
+serwera ResInvest ERP (Node.js ≥ 24, SQLite lub PostgreSQL) bez zewnętrznej usługi uwierzytelniania.
 Uzasadnienie i mapowanie wymagań: [AUTH_AUDIT_PLAN.md](AUTH_AUDIT_PLAN.md), [SUPABASE_SETUP.md](SUPABASE_SETUP.md).
 
 | Element | Realizacja |
@@ -15,6 +15,7 @@ Uzasadnienie i mapowanie wymagań: [AUTH_AUDIT_PLAN.md](AUTH_AUDIT_PLAN.md), [SU
 | Konta i hasła | tabela `accounts` (SQLite): skrót **scrypt** (N=2^15, r=8, p=1, sól 16 B); hasło nigdy nie trafia do danych aplikacji ani do kopii JSON |
 | Profil, rola, magazyny, status | dokument stanu (`state.users`), zmieniany wyłącznie komendą `user.save` po stronie serwera |
 | Sesja | losowy token 256 bit w ciasteczku `riw_sid` (HttpOnly, SameSite=Strict, Secure przy HTTPS); w bazie tylko skrót SHA-256 |
+| Drugi składnik (2FA) | dobrowolny TOTP: *Mój profil* → logowanie dwuetapowe; tabela `meta`, klucz `2fa:<konto>`; kody zapasowe jako skróty; wyłączenie: administrator albo `--reset-2fa <login>` |
 | Tokeny e-mail | tabela `tokens`: losowe 256 bit, w bazie tylko skrót SHA-256, jednorazowe, z terminem ważności |
 | Wysyłka e-mail | `server/mail.mjs`: Resend (API HTTPS), SMTP (TLS) albo zapis `.eml` (transport `file`) |
 | Kolejka wysyłek | tabela `outbox`: szablon, adresat, wynik, błąd — bez treści linków |

@@ -1,5 +1,8 @@
 # ResInvest ERP 1.0.0
 
+> **Wersja 1.0.0:** Node.js 24 i PostgreSQL 17 w instalatorze, serwer i baza jako **usługi Windows** (start razem
+> z systemem), logowanie dwuetapowe, HTTPS jednym poleceniem, szyfrowane kopie poza serwerem.
+>
 > Wersja 3.15.0 przenosi tryb firmowy na **PostgreSQL** — centralną bazę dla wielu użytkowników, dużej historii operacji,
 > rejestrów i dokumentów. Instalator ma nową stronę **Baza danych**: tworzy konto i bazę programu, a przy aktualizacji
 > przenosi dotychczasowe dane z SQLite z kontrolą zgodności każdej tabeli. Silnik, operacje, rejestry, poczta i interfejs
@@ -76,6 +79,23 @@ od tej wersji numer to **1.0.0** (stopka, okno „O programie”, instalatory, s
   (wpisy są scalane); dziennik zmian serwera z łańcuchem skrótów bez zmian.
 - Testy: `tests/cee100.test.mjs` (8), `tests/e2e315demo2.cjs` (19), `tools/pentest.mjs` — automatyczny test bezpieczeństwa
   serwera (64 kontrole), testy obciążeniowe — wyniki w [`docs/TESTY_1.0.0.md`](docs/TESTY_1.0.0.md).
+
+**Środowisko, uruchamianie i bezpieczeństwo danych**
+- **Node.js 24 LTS** (24.24.0) i **PostgreSQL 17** (17.12) w instalatorze, sprawdzane sumami SHA-256. Strona „Baza danych”:
+  PostgreSQL 17 na tym komputerze (domyślnie, bez pytań o hasła), istniejący serwer firmy albo SQLite. Dane z SQLite są
+  przenoszone z kontrolą każdej tabeli; przy błędzie program zostaje na dotychczasowej bazie.
+- **Usługi Windows** `ResInvestERP` i `ResInvestERP-DB`: start razem z systemem bez logowania, ponowne uruchomienie po awarii,
+  czyste zatrzymanie, konta bez uprawnień administratora. Zastępują skrót przy logowaniu (`installer/service/riw-service.c`).
+- **Logowanie dwuetapowe (2FA)**: *Mój profil*, kod QR do aplikacji w telefonie, kody zapasowe. Utrata telefonu: administrator
+  wyłącza 2FA w *Użytkownicy* albo `--reset-2fa <login>` na serwerze.
+- **HTTPS jednym poleceniem** (menu Start), własny certyfikat (`TLS_CERT` / `TLS_KEY`) albo proxy (`TRUSTED_PROXIES`).
+- **Kopie**: każda kopia bazy jest po zapisie sprawdzana; druga kopia poza serwerem może być szyfrowana AES-256-GCM
+  (`BACKUP_KEY`); niedostępny udział nie wstrzymuje serwera (ponowienie co 2 godziny); przywracanie z menu Start.
+- Hasło startowe i pierwsza konfiguracja działają tylko na komputerze serwera. Pobranie kopii bazy jest zapisywane w audycie.
+  Folder danych jest dostępny tylko dla administratorów i konta usługi. Stare dzienniki są usuwane automatycznie.
+- Niepoprawne żądanie JSON zwraca błąd 400 (było 500). Program osadzony w ramce innej strony nie przejmuje kursora.
+- Testy: `tests/security100.test.mjs`, `tests/pg-local.test.mjs`, `tests/e2e100security.cjs`; wyniki w
+  [`docs/TESTY_1.0.0.md`](docs/TESTY_1.0.0.md). Wymagany Windows 10 / Server 2016 lub nowszy, 64-bit.
 
 ## Nowe w 3.18.0
 
@@ -755,11 +775,11 @@ Różnice:
 
 Uruchom instalator wariantu — **`ResInvestERP_SerwerFirma.exe`**, **`ResInvestERP_GoogleSerwer.exe`** albo **`ResInvestERP_SerwerNoLimit.exe`** ([opis wariantów](docs/INSTALATORY_3_12.md); budowanie — niżej) — i wybierz:
 
-* **Pełna instalacja** — program + serwer. Instalator dołącza środowisko Node.js (`runtime\node.exe`),
+* **Pełna instalacja** — program + serwer. Instalator dołącza Node.js 24 (`runtime\node.exe`) i PostgreSQL 17,
   tworzy folder danych `C:\ProgramData\ResInvestERP` i skróty w menu Start:
   *ResInvest ERP Serwer — uruchom*, *ResInvest ERP (serwer) — otwórz w przeglądarce*, *Kopia zapasowa bazy teraz*,
-  *Kontrola spójności bazy*, *Folder danych serwera*, *Konfiguracja poczty i adresu (server.env)*, *Instrukcja*. Opcjonalnie: autostart serwera przy logowaniu
-  do Windows i reguła zapory dla portu 8080 (dostęp z sieci lokalnej).
+  *Kontrola spójności bazy*, *Folder danych serwera*, *Konfiguracja poczty i adresu (server.env)*, *Instrukcja*. *Przywracanie kopii*, *HTTPS*, *Klucz kopii* (wariant Firma). Serwer działa jako usługa
+  i startuje razem z Windows (opcja domyślnie włączona); opcjonalnie reguła zapory dla portu 8080 (dostęp z sieci lokalnej).
 * **Tylko program** — sam plik HTML (tryb lokalny), bez serwera.
 
 Instalator jest dostępny po polsku, czesku i angielsku. Odinstalowanie **nie usuwa** danych serwera, pliku
@@ -767,8 +787,8 @@ Instalator jest dostępny po polsku, czesku i angielsku. Odinstalowanie **nie us
 
 ### Pierwsze uruchomienie serwera
 
-1. Menu Start → *ResInvest ERP Serwer — uruchom* (okno konsoli musi pozostać otwarte; przy autostarcie działa zminimalizowane).
-2. Przeglądarka otworzy `http://localhost:8080/` → zaloguj się kontem **`magazyn@resinvest.group`** z hasłem startowym
+1. Serwer działa jako usługa Windows, nie trzeba niczego uruchamiać (gdy został zatrzymany: menu Start → *ResInvest ERP Serwer — uruchom*).
+2. **Na komputerze serwera** otwórz `http://localhost:8080/` → zaloguj się kontem **`magazyn@resinvest.group`** z hasłem startowym
    **`Admin1234`** i ustaw własne hasło (wymagane). Baza jest pusta: magazyny RiC Zabrze, RiC Brąszewice, RiC Rokitki,
    katalog produktów. (Gdy `initialAdmin` w `config\server.config.json` jest pusty — ekran **Pierwsze uruchomienie**
    z własnym adresem, hasłem i opcją danych przykładowych.)
@@ -862,13 +882,17 @@ Zmienne środowiskowe: `RIW_PORT`, `RIW_HOST`, `RIW_DATA`, `RIW_TODAY` (tylko te
 Plik z kluczem nie trafia do repozytorium (`.gitignore`).
 
 ```bash
-npm run server                          # uruchomienie (Node.js ≥ 22.13)
+npm run server                          # uruchomienie (Node.js ≥ 24)
 node server/riw-server.mjs --open       # … i otwarcie przeglądarki
 node server/riw-server.mjs --backup-now # kopia bazy teraz (działa także przy pracującym serwerze)
 node server/riw-server.mjs --check      # kontrola spójności bazy i łańcucha skrótów dziennika
 node server/riw-server.mjs --restore <plik.sqlite>      # przywrócenie kopii (serwer zatrzymany)
 node server/riw-server.mjs --reset-password <login>     # hasło tymczasowe (serwer zatrzymany)
 node server/riw-server.mjs --mail-test <adres>          # wiadomość próbna — sprawdzenie konfiguracji poczty
+node server/riw-server.mjs --reset-2fa <login>          # wyłączenie logowania dwuetapowego (utrata telefonu)
+node server/riw-server.mjs --tls-setup [nazwa …]        # certyfikat i włączenie HTTPS
+node server/riw-server.mjs --backup-key                 # klucz szyfrowania drugiej kopii
+node server/riw-server.mjs --decrypt <plik.enc> <plik>  # odszyfrowanie kopii lub skanu
 ```
 
 Folder danych: `resinvest.sqlite` (baza: stan, dziennik zmian, konta, sesje, tokeny e-mail, kolejka wysyłek),
@@ -908,7 +932,7 @@ resinvest-erp/
 
 ## Budowanie i testy
 
-Wymagany **Node.js ≥ 22.13** (moduł `node:sqlite`).
+Wymagany **Node.js ≥ 24** (moduł `node:sqlite`).
 
 ```bash
 cd resinvest-erp

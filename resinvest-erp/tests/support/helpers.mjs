@@ -14,7 +14,7 @@ export const ADMIN_URL = process.env.RIW_TEST_PG_URL || "";
 export const NODE_FLAGS = ["--disable-warning=ExperimentalWarning"];
 // rola testowa bez uprawnień administratora; hasło stałe (pliki testów działają równolegle w osobnych procesach)
 const APP_ROLE = "riw_test_app", APP_PASS = process.env.RIW_TEST_APP_PASSWORD || "Riw-test#2026";
-const created = [], dirs = [];
+const created = [], dirs = [], procs = [];
 
 export async function pgAvailable() {
   if (!ADMIN_URL) return false;
@@ -38,6 +38,7 @@ export async function createDb(label = "t") {
   return { name, url: u.toString(), cfg: { driver: "postgres", client: { connectionString: u.toString(), application_name: "riw-test" }, statementTimeoutMs: 60000, reconnectSeconds: 10 } };
 }
 export async function dropAll() {
+  for (const p of procs.splice(0)) if (p.exitCode === null && p.signalCode === null) p.kill("SIGKILL");      // serwer pozostawiony przez nieudany test
   for (const name of created.splice(0)) { try { await adminQuery(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`); } catch (e) { /* baza już usunięta */ } }
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 }
@@ -71,14 +72,14 @@ let nextPort = 18200 + Math.floor(Math.random() * 400);
 export async function startServer(dir, dbEnv = {}, cfgOver = {}) {
   const port = nextPort++, cfgFile = serverConfig(dir, cfgOver);
   const env = envWith(Object.assign({}, process.env, { RIW_CONFIG: cfgFile, RIW_PORT: String(port), RIW_DATA: dir, RIW_HOST: "127.0.0.1", BACKUP_COPY_TO: "", EMAIL_TRANSPORT: "file", DB_DRIVER: "sqlite", DATABASE_URL: "" }), dbEnv);
-  const proc = spawn(process.execPath, [...NODE_FLAGS, "server/riw-server.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] });
+  const proc = spawn(process.execPath, [...NODE_FLAGS, "server/riw-server.mjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"] }); procs.push(proc);
   let logs = ""; proc.stdout.on("data", d => { logs += d; }); proc.stderr.on("data", d => { logs += d; });
   const exited = new Promise(ok => proc.on("exit", code => ok(code)));
   const base = `http://127.0.0.1:${port}`;
   const t0 = Date.now(); let up = false;
   while (Date.now() - t0 < 20000) {
     if (proc.exitCode !== null) break;
-    try { const r = await fetch(base + "/api/health"); if (r.ok) { up = true; break; } } catch (e) { /* jeszcze nie słucha */ }
+    try { const r = await fetch(base + "/api/health", { redirect: "manual" }); if (r.ok || r.status === 308) { up = true; break; } } catch (e) { /* jeszcze nie słucha */ }
     await new Promise(r => setTimeout(r, 100));
   }
   const srv = { proc, base, port, env, exited, up, logs: () => logs, exitCode: () => proc.exitCode,

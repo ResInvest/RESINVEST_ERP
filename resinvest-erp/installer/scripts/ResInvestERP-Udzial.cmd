@@ -26,9 +26,9 @@ robocopy "%SRC%." "%APP%" ResInvest_ERP.html README.md LICENSE ric.ico /R:1 /W:2
 if errorlevel 8 goto blad
 robocopy "%SRC%docs" "%APP%\docs" *.md *.txt /R:1 /W:2 /NP /NJH /NJS >nul
 if errorlevel 8 goto blad
-rem adres serwera dla pracownikow: APP_URL z server.env, w przeciwnym razie nazwa tego komputera
+rem adres serwera dla pracownikow: zapisany przez instalator (server.env jest dostepny tylko dla administratora), w przeciwnym razie nazwa tego komputera
 set "URL="
-for /f "usebackq tokens=1,* delims==" %%a in (`findstr /b /c:"APP_URL=" "%ProgramData%\ResInvestERP\server.env" 2^>nul`) do set "URL=%%b"
+if exist "%SRC%config\adres-serwera.txt" set /p URL=<"%SRC%config\adres-serwera.txt"
 if "%URL%"=="" set "URL=http://%COMPUTERNAME%:8080/"
 > "%APP%\ResInvest ERP (serwer).url" (
   echo [InternetShortcut]

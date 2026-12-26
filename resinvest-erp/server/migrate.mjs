@@ -12,12 +12,13 @@
    * wycofanie: baza PostgreSQL zapisywana jest do pliku .sqlite w formacie serwera (z kontrolą zgodności).
    ========================================================================= */
 import { createHash, randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, statSync, openSync, readSync, closeSync } from "node:fs";
+import { existsSync, mkdirSync, copyFileSync, readFileSync, writeFileSync, rmSync, renameSync, statSync, openSync, readSync, closeSync, fsyncSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Store, ROWS, R, sha256 } from "./core.mjs";
 import { PgDb, SqliteDb } from "./db/index.mjs";
 import { importSqliteIntoPg, exportPgToSqlite, fingerprintSqlite, fingerprintPg, diffFingerprints, pgCounts } from "./db/transfer.mjs";
 import { TABLES } from "./db/schema.mjs";
+import { isEncrypted, decryptFile } from "./backup-crypto.mjs";
 
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 export function fileSha256(file) {
@@ -209,6 +210,90 @@ export function exportToSqlite(cfg, pgCfg, outFile, { log = quiet } = {}) {
   finally { if (pg) { try { pg.close(); } catch (e) { /* zamknięte */ } } rmSync(work, { recursive: true, force: true }); }
 }
 
+/** Kopia robocza pliku do przywrócenia; zaszyfrowana (.enc) jest odszyfrowywana kluczem BACKUP_KEY. */
+function restoreCopy(cfg, src, dir) {
+  if (!isEncrypted(src)) return workCopy(src, dir);
+  mkdirSync(dir, { recursive: true });
+  const target = join(dir, "resinvest.sqlite");
+  decryptFile(src, target, cfg.backup && cfg.backup.key);
+  return target;
+}
+/**
+ * Kontrola pliku przed przywróceniem (na kopii roboczej): spójność pliku, dane ResInvest ERP, sumy kontrolne i łańcuch
+ * dziennika (rdzeń serwera). Zwraca { copy, sum } — jeden scalony plik gotowy do użycia — albo { error }.
+ */
+function checkedCopy(cfg, src, work) {
+  let copy;
+  try { copy = restoreCopy(cfg, src, join(work, "a")); } catch (e) { return { error: e.message }; }
+  let db;
+  try {
+    db = new SqliteDb(copy);
+    const chk = Object.values(db.prepare("PRAGMA integrity_check").get() || {})[0];
+    if (chk !== "ok") return { error: "Plik kopii uszkodzony: " + chk };
+    if (!db.hasTable("state") || !db.prepare("SELECT 1 FROM state WHERE id = 1").get()) return { error: "Plik nie zawiera danych ResInvest ERP" };
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  } catch (e) { return { error: "Plik nie jest poprawną bazą SQLite: " + e.message }; }
+  finally { if (db) db.close(); }
+  let sum;
+  try { sum = summarizeSqliteCopy(cfg, copy, join(work, "b")); } catch (e) { return { error: "Kopii nie można otworzyć: " + e.message }; }
+  if (!sum.integrity) return { error: "Kopia nie przechodzi kontroli spójności: " + sum.notes.join("; ") };
+  return { copy, sum };
+}
+/** Po przywróceniu: sesje i niewykorzystane linki z dnia kopii tracą ważność (nie „ożywają” razem z kopią). */
+function closeRestored(cfg, log) {
+  const st = new Store(cfg, log);
+  try {
+    st.db.prepare("DELETE FROM sessions").run();
+    st.db.prepare("UPDATE tokens SET used_at = ? WHERE used_at IS NULL").run(new Date().toISOString());
+    return { rev: st.state ? st.state.rev : null, integrity: { ok: st.integrity.ok, notes: st.integrity.notes } };
+  } finally { st.close(); }
+}
+
+/**
+ * Przywrócenie kopii do SQLite: kontrola pliku → bieżąca baza zachowana jako „pre-restore” (razem ze zmianami z pliku
+ * -wal) → podmiana przez zmianę nazwy → kontrola po przywróceniu. Każdy błąd przed podmianą zostawia bazę bez zmian,
+ * błąd po podmianie przywraca poprzednią. Pracujący serwer blokuje polecenie (blokada folderu danych).
+ */
+export function restoreToSqlite(cfg, backupFile, log = quiet) {
+  const src = resolve(backupFile), id = stamp(), work = join(cfg.dataDir, ".restore-check-" + id + "-" + randomBytes(3).toString("hex"));
+  const target = join(cfg.dataDir, "resinvest.sqlite"), side = ["", "-wal", "-shm"];
+  let lock = null;
+  try {
+    if (!existsSync(src)) return { ok: false, error: "Brak pliku: " + src };
+    mkdirSync(work, { recursive: true }); mkdirSync(cfg.backupDir, { recursive: true });
+    const c = checkedCopy(cfg, src, work);
+    if (c.error) return { ok: false, error: c.error };
+    log("INFO", `Kopia sprawdzona: rewizja ${c.sum.rev}, dziennik ${c.sum.journalCount}`);
+    lock = new SqliteDb(":memory:"); lock.file = target;
+    if (!lock.acquireWriterLock().ok) return { ok: false, error: "Serwer ResInvest ERP pracuje na tym folderze danych — zatrzymaj go przed przywracaniem." };
+    let kept = null;
+    if (existsSync(target)) {
+      kept = join(cfg.backupDir, `resinvest-${id}-pre-restore.sqlite`);
+      let whole = false;
+      try {
+        const cur = new SqliteDb(target);
+        try { cur.exec("PRAGMA busy_timeout=0; PRAGMA journal_mode=DELETE"); cur.snapshotTo(kept); whole = true; } finally { cur.close(); }
+      } catch (e) {
+        if (/locked|busy/i.test(e.message)) return { ok: false, error: "Baza jest otwarta przez inny program — zatrzymaj serwer przed przywracaniem." };
+        log("WARN", "Bieżąca baza jest uszkodzona (" + e.message + ") — zachowana kopia plików bez zmian");
+      }
+      if (!whole) { rmSync(kept, { force: true }); for (const x of side) if (existsSync(target + x)) copyFileSync(target + x, kept + x); }
+    }
+    const old = join(work, "poprzednia.sqlite"), next = target + ".nowa";
+    copyFileSync(c.copy, next);
+    const fd = openSync(next, "r+"); try { fsyncSync(fd); } finally { closeSync(fd); }
+    for (const x of side) if (existsSync(target + x)) renameSync(target + x, old + x);
+    const back = () => { for (const x of side) { rmSync(target + x, { force: true }); if (existsSync(old + x)) renameSync(old + x, target + x); } };
+    try {
+      renameSync(next, target);
+      const r = closeRestored(Object.assign({}, cfg, { database: { driver: "sqlite" } }), log);
+      if (!r.integrity.ok) throw new Error(r.integrity.notes.join("; "));
+      return Object.assign({ ok: true, kept }, r);
+    } catch (e) { back(); return { ok: false, error: "Kontrola po przywróceniu nieudana: " + e.message, kept }; }
+  } catch (e) { return { ok: false, error: e.message }; }
+  finally { if (lock) lock.close(); rmSync(work, { recursive: true, force: true }); rmSync(target + ".nowa", { force: true }); }
+}
+
 /**
  * Przywrócenie kopii (.sqlite) do bazy PostgreSQL: kontrola pliku rdzeniem serwera → kopia bieżącej bazy („pre-restore”)
  * → zastąpienie danych w jednej transakcji z kontrolą zgodności → kontrola spójności po przywróceniu.
@@ -218,17 +303,11 @@ export function restoreToPostgres(cfg, backupFile, log = quiet) {
   let pg = null;
   try {
     if (!existsSync(src)) return { ok: false, error: "Brak pliku: " + src };
-    const copy = workCopy(src, join(work, "a")), db = new SqliteDb(copy);
-    let fp;
-    try {
-      const chk = Object.values(db.prepare("PRAGMA integrity_check").get() || {})[0];
-      if (chk !== "ok") return { ok: false, error: "Plik kopii uszkodzony: " + chk };
-      if (!db.hasTable("state") || !db.prepare("SELECT 1 FROM state WHERE id = 1").get()) return { ok: false, error: "Plik nie zawiera danych ResInvest ERP" };
-      db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
-      fp = fingerprintSqlite(db);
-    } finally { db.close(); }
-    const sum = summarizeSqliteCopy(cfg, copy, join(work, "b"));
-    if (!sum.integrity) return { ok: false, error: "Kopia nie przechodzi kontroli spójności: " + sum.notes.join("; ") };
+    mkdirSync(work, { recursive: true });
+    const c = checkedCopy(cfg, src, work);
+    if (c.error) return { ok: false, error: c.error };
+    const { copy, sum } = c, db = new SqliteDb(copy, { readOnly: true });
+    let fp; try { fp = fingerprintSqlite(db); } finally { db.close(); }
     log("INFO", `Kopia sprawdzona: rewizja ${sum.rev}, dziennik ${sum.journalCount}`);
     pg = new PgDb(cfg.database, log);
     const lock = pg.acquireWriterLock();
@@ -241,8 +320,7 @@ export function restoreToPostgres(cfg, backupFile, log = quiet) {
     }
     importSqliteIntoPg(pg, copy, { replace: true, log, verify: fp });
     pg.close(); pg = null;
-    const st = new Store(cfg, log);
-    try { return { ok: true, kept, rev: st.state ? st.state.rev : null, integrity: { ok: st.integrity.ok, notes: st.integrity.notes } }; } finally { st.close(); }
+    return Object.assign({ ok: true, kept }, closeRestored(cfg, log));
   } catch (e) { return { ok: false, error: e.message }; }
   finally { if (pg) { try { pg.close(); } catch (e) { /* zamknięte */ } } rmSync(work, { recursive: true, force: true }); }
 }

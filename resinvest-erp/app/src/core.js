@@ -622,7 +622,7 @@
     },
     /** Po zalogowaniu: stan danych dopiero gdy hasło nie wymaga zmiany (serwer blokuje dane do czasu zmiany). */
     async enter(r) { Store.userId = r.userId; Store.pendingUser = r.user || null; if (!r.mustChange) { await this.loadState(); this.listen(); } },
-    async login(login, pw) { const r = await this.api("POST", "/api/auth/login", { login, password: pw }); if (r.ok) await this.enter(r); return r; },
+    async login(login, pw, otp) { const r = await this.api("POST", "/api/auth/login", otp ? { login, password: pw, otp } : { login, password: pw }); if (r.ok) await this.enter(r); return r; },
     async resume() { const r = await this.api("GET", "/api/auth/me"); if (r && r.ok) { await this.enter(r); return { ok: true, mustChange: r.mustChange }; } return { ok: false }; },
     async afterPasswordChange() { await this.loadState(); this.listen(); },
     async logout() { await this.api("POST", "/api/auth/logout", {}); if (this.es) { this.es.close(); this.es = null; } Store.userId = null; Store.state = null; this.base = null; },
@@ -631,6 +631,9 @@
     changePassword(oldPw, newPw) { return this.api("POST", "/api/auth/password", { old: oldPw, new: newPw }); },
     setPassword(userId, pw, mustChange) { return this.api("POST", "/api/users/password", { userId, password: pw, mustChange }); },
     unlock(userId) { return this.api("POST", "/api/users/unlock", { userId }); },
+    twoFactor() { return this.api("GET", "/api/auth/2fa"); },
+    twoFactorStep(action, body) { return this.api("POST", "/api/auth/2fa/" + action, body); },
+    resetTwoFactor(userId) { return this.api("POST", "/api/users/2fa-reset", { userId }); },
     async accountInfo(userId) { const r = await this.api("GET", "/api/users/accounts"); return r && r.ok ? (r.accounts[userId] || { hasPassword: false }) : { hasPassword: false }; },
     async accounts() { const r = await this.api("GET", "/api/users/accounts"); return r && r.ok ? r.accounts : {}; },
     async loginLog() { const r = await this.api("GET", "/api/auth/log"); return r && r.ok ? r.log : []; },
@@ -1224,6 +1227,7 @@
               <div class="prem-row"><label><input type="checkbox" id="lg-remember" ${remembered || !lsGet("riw.rememberOff", "") ? "checked" : ""}> ${esc(t("Zapamiętaj mnie"))}</label>
                 ${local ? `<button type="button" class="linkish" id="lg-forgot-local">${esc(t("Nie pamiętasz hasła?"))}</button>` : `<a href="#/forgot-password" id="lg-forgot">${esc(t("Nie pamiętasz hasła?"))}</a>`}</div>
               <div class="help hidden" id="lg-forgot-help">${esc(t("Nie pamiętasz hasła? W trybie OFFLINE nowe hasło tymczasowe nadaje administrator ({e}).", { e: R.Seed ? R.Seed.ADMIN_EMAIL : "" }))}</div>
+              <div class="field hidden" id="lg-otp-box"><label for="lg-otp">${esc(t("Kod z aplikacji uwierzytelniającej"))}</label><input class="ctrl mono" id="lg-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false"><div class="help">${esc(t("6 cyfr z telefonu. Brak telefonu? Wpisz jeden z kodów zapasowych."))}</div></div>
               <div class="auth-err hidden" id="lg-err" role="alert"></div>
               <button class="btn primary lg block" type="submit" id="lg-submit">${esc(t("Zaloguj się do systemu"))}</button>
               ${this.selfRegistration() ? `<button type="button" class="prem-reg" id="lg-register">${esc(t("Zarejestruj nowe konto"))}</button>` : ""}
@@ -1233,6 +1237,7 @@
               <div class="field"><label for="lg-login">${esc(t("E-mail służbowy"))}</label><input class="ctrl" id="lg-login" type="email" name="username" autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="${esc(t("imie.nazwisko@resinvest.group"))}" value="${esc(opts.login || lsGet("riw.lastLogin", ""))}"></div>
               ${pwField("lg-pass", t("Hasło"), "current-password")}
               <div class="caps hidden" id="lg-caps">${esc(t("Włączony Caps Lock"))}</div>
+              <div class="field hidden" id="lg-otp-box"><label for="lg-otp">${esc(t("Kod z aplikacji uwierzytelniającej"))}</label><input class="ctrl mono" id="lg-otp" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false"><div class="help">${esc(t("6 cyfr z telefonu. Brak telefonu? Wpisz jeden z kodów zapasowych."))}</div></div>
               <div class="auth-err hidden" id="lg-err" role="alert"></div>
               <button class="btn primary lg block" type="submit" id="lg-submit">${ic("lock", 16)} ${esc(t("Zaloguj się"))}</button>
               ${local ? `<p class="help mt2">${esc(t("Nie pamiętasz hasła? W trybie OFFLINE nowe hasło tymczasowe nadaje administrator ({e}).", { e: R.Seed ? R.Seed.ADMIN_EMAIL : "" }))}</p>`
@@ -1292,9 +1297,16 @@
         login.value = em.email;
         // spacje na brzegach (klawiatury telefonów) nie są częścią hasła; 3.13: ekran ładowania, gdy wczytanie bazy trwa dłużej
         const busy = (p, txt) => root.Splash ? root.Splash.during(p, txt) : p;
-        try { res = await busy(Store.backend.login(em.email, pass.value.trim()), t("Logowanie i wczytywanie bazy danych…")); }
+        const otpBox = $("#lg-otp-box"), otp = $("#lg-otp");
+        try { res = await busy(Store.backend.login(em.email, pass.value.trim(), otp.value.trim()), t("Logowanie i wczytywanie bazy danych…")); }
         catch (x) { res = { ok: false, error: t("Nie udało się zalogować: {m}", { m: x.message }) }; }
         btn.disabled = false;
+        if (!res.ok && res.code === "TOTP") {                        // konto z logowaniem dwuetapowym: hasło poprawne, potrzebny kod
+          const firstTime = otpBox.classList.contains("hidden");
+          otpBox.classList.remove("hidden");
+          if (!firstTime) { err.innerHTML = ic("alert", 15) + `<span>${esc(res.error)}</span>`; err.classList.remove("hidden"); }
+          otp.value = ""; otp.focus(); return;
+        }
         if (!res.ok) { err.innerHTML = ic("alert", 15) + `<span>${esc(res.error)}</span>`; err.classList.remove("hidden"); pass.select(); return; }
         const rem = $("#lg-remember");
         if (rem && !rem.checked) { lsSet("riw.lastLogin", ""); lsSet("riw.rememberOff", "1"); }    // „Zapamiętaj mnie” — tylko adres e-mail, nigdy hasło
@@ -1304,7 +1316,8 @@
         try { await busy(App.afterLogin(res), t("Przygotowanie pulpitu…")); }
         catch (x) { console.error(x); Toast.err(t("Aplikacja"), x.message); App.render(); }
       };
-      (login.value ? pass : login).focus();
+      // program osadzony w ramce innej strony: kursor w polu dopiero po działaniu użytkownika (wymóg przeglądarek)
+      if (root.self === root.top || (root.navigator.userActivation && root.navigator.userActivation.hasBeenActive)) (login.value ? pass : login).focus();
     },
     bindRegister(scope) {
       bindMeter($("#rg-pass"), $("#rg-meter"));

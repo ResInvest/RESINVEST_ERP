@@ -16,7 +16,7 @@
    ========================================================================= */
 import { Worker, MessageChannel, receiveMessageOnPort } from "node:worker_threads";
 import { createHash } from "node:crypto";
-import { PG_DDL, SERIALS } from "./schema.mjs";
+import { PG_DDL, SERIALS, cutNul } from "./schema.mjs";
 
 const WORKER = new URL("./pg-worker.mjs", import.meta.url);
 /** Stały identyfikator blokad doradczych ResInvest ERP („RIWE”). */
@@ -67,13 +67,13 @@ export class PgError extends Error {
 }
 
 /**
- * Wartość parametru. PostgreSQL nie przechowuje znaku NUL w tekście; node:sqlite zwraca taki tekst tylko do znaku NUL,
- * więc tekst jest tu obcinany w tym samym miejscu — program widzi tę samą wartość na obu silnikach
+ * Wartość parametru. PostgreSQL nie przechowuje znaku NUL w tekście, więc tekst jest obcinany w miejscu znaku NUL —
+ * tak samo jak w SQLite (server/db/sqlite.mjs); program widzi tę samą wartość na obu silnikach
  * (dotyczy pól wpisywanych z zewnątrz: login, przeglądarka; dane JSON zapisują NUL jako sekwencję \u0000).
  */
 function bind(v) {
   if (v === undefined) return null;
-  if (typeof v === "string") { const i = v.indexOf("\u0000"); return i < 0 ? v : v.slice(0, i); }
+  if (typeof v === "string") return cutNul(v);
   if (typeof v === "boolean") return v ? 1 : 0;
   if (typeof v === "bigint") return v.toString();
   return v;

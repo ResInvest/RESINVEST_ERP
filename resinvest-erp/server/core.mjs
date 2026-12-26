@@ -26,12 +26,16 @@
    ========================================================================= */
 import { openDatabase, databaseConfig } from "./db/index.mjs";
 import { exportPgToSqlite } from "./db/transfer.mjs";
+import { copyBackupTo, mirrorScans } from "./share-copy.mjs";
+import { newSecret, verifyCode, newRecoveryCodes, recoveryHash } from "./totp.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, existsSync, appendFileSync, copyFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, existsSync, appendFileSync, writeFileSync, renameSync } from "node:fs";
 import { mkdir as mkdirA, writeFile as writeFileA, rename as renameA, copyFile as copyFileA, unlink as unlinkA } from "node:fs/promises";
 import { dirname, join, resolve, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -101,7 +105,7 @@ export function loadEnv(dataDir) {
   const files = [join(ROOT, ".env"), join(ROOT, "config", "edition.env"), join(ROOT, "config", "server.env"), dataDir ? join(dataDir, "server.env") : null].filter(Boolean);
   const env = {}, used = [];
   for (const f of files) if (existsSync(f)) { Object.assign(env, parseEnv(readFileSync(f, "utf8"))); used.push(f); }
-  for (const [k, v] of Object.entries(process.env)) if (/^(RESEND_|AGENTMAIL_|EMAIL_|SMTP_|APP_URL|SUPABASE_|COMPANY_DOMAINS$|BACKUP_COPY_TO$|DB_|DATABASE_URL$|EUDR_|SCALE_|CAMERA_|ANPR_TOKEN$)/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (/^(RESEND_|AGENTMAIL_|EMAIL_|SMTP_|APP_URL|SUPABASE_|COMPANY_DOMAINS$|BACKUP_COPY_TO$|DB_|DATABASE_URL$|EUDR_|SCALE_|CAMERA_|ANPR_TOKEN$|TRUSTED_PROXIES$|TLS_CERT$|TLS_KEY$|BACKUP_KEY$|ALLOW_REMOTE_SETUP$)/.test(k)) env[k] = v;
   return { env, files: used };
 }
 
@@ -183,8 +187,6 @@ export class Store {
     this.pg = this.db.dialect === "postgres";
     this.updateBackup = this.preUpdateBackup();
     this.db.ensureSchema();
-    // wysyłka przerwana zatrzymaniem serwera wraca do kolejki
-    this.db.prepare("UPDATE outbox SET status = 'QUEUED' WHERE status = 'SENDING'").run();
     this.db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)").run(nowIso());
     this.db.prepare("INSERT INTO meta(key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(R.VERSION);
     this.db.prepare("INSERT INTO meta(key, value) VALUES ('version_epoch', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
@@ -218,6 +220,8 @@ export class Store {
     for (const k of ROWS) w[k] = Array.isArray(this.state[k]) ? this.state[k].slice() : [];
     return w;
   }
+  /** Wysyłka przerwana zatrzymaniem serwera wraca do kolejki. Tylko serwer (nie --check / --backup-now obok pracującego serwera). */
+  requeueInterrupted() { this.db.prepare("UPDATE outbox SET status = 'QUEUED' WHERE status = 'SENDING'").run(); }
   /** Pełna, zmienialna kopia stanu (ścieżka zapasowa dla komend zmieniających istniejące rekordy w miejscu). */
   fullCopy() { return R.clone(this.state); }
   today() { return R.Dates.isISO(this.cfg.todayOverride) ? this.cfg.todayOverride : R.Dates.localToday(); }
@@ -529,7 +533,7 @@ export class Store {
   logLogin(login, userId, ok, reason, ip) {
     this.db.prepare("INSERT INTO login_log(ts, login, user_id, ok, reason, ip) VALUES (?, ?, ?, ?, ?, ?)").run(nowIso(), login || null, userId || null, ok ? 1 : 0, reason || "", ip || "");
   }
-  login(login, pw, ip) {
+  login(login, pw, ip, otp) {
     const L = String(login || "").trim().toLowerCase();
     if (!L || !pw) return { ok: false, code: "EMPTY", error: t("Podaj e-mail służbowy i hasło") };
     const em = R.validateCompanyEmail(L, this.state && this.state.config.companyDomains);
@@ -553,9 +557,47 @@ export class Store {
     if (st === "INVITED") { this.logLogin(L, u.id, false, N_("konto nieaktywowane"), ip); return { ok: false, code: "INVITED", error: u.selfRegistered ? t("Konto oczekuje na zatwierdzenie przez administratora. Otrzymasz dostęp po nadaniu roli i magazynu.") : t("Twoje konto nie zostało jeszcze aktywowane.") }; }
     if (st !== "ACTIVE") { this.logLogin(L, u.id, false, st === "SUSPENDED" ? N_("konto zawieszone") : N_("konto dezaktywowane"), ip); return { ok: false, code: "INACTIVE", error: t("Twoje konto jest nieaktywne.") }; }
     if (u.emailUnverified) { this.logLogin(L, u.id, false, N_("adres e-mail niepotwierdzony"), ip); return { ok: false, code: "UNVERIFIED", error: t("Adres e-mail nie został potwierdzony. Kliknij link z wiadomości albo poproś administratora o ponowne wysłanie.") }; }
+    // logowanie dwuetapowe: hasło poprawne, ale sesja powstaje dopiero po kodzie z telefonu (albo kodzie zapasowym)
+    if (this.twoFactor(u.id).on) {
+      if (!String(otp || "").trim()) return { ok: false, code: "TOTP", error: t("Podaj kod z aplikacji uwierzytelniającej") };
+      const used = this.checkSecondFactor(u.id, otp);
+      if (!used) {
+        const failed = acc.failed + 1, lock = failed >= this.cfg.security.maxFailed;
+        this.db.prepare("UPDATE accounts SET failed = ?, locked_until = ? WHERE user_id = ?").run(lock ? 0 : failed, lock ? new Date(Date.now() + this.cfg.security.lockMinutes * 60000).toISOString() : acc.locked_until, u.id);
+        this.logLogin(L, u.id, false, N_("błędny kod logowania dwuetapowego"), ip);
+        return { ok: false, code: "TOTP", error: t("Nieprawidłowy kod. Wpisz aktualny kod z aplikacji albo kod zapasowy.") };
+      }
+      if (used === "recovery") this.logLogin(L, u.id, true, N_("użyty kod zapasowy logowania dwuetapowego"), ip);
+    }
     this.db.prepare("UPDATE accounts SET failed = 0, locked_until = NULL, last_login = ? WHERE user_id = ?").run(nowIso(), u.id);
     this.logLogin(L, u.id, true, "", ip);
     return { ok: true, user: u, mustChange: !!acc.must_change };
+  }
+  /* ---------------- logowanie dwuetapowe (TOTP) ---------------- */
+  // Zapis w tabeli meta (klucz „2fa:<konto>”) — obejmują go kopie zapasowe i przenoszenie między SQLite i PostgreSQL.
+  twoFactorRecord(userId) { const r = this.db.prepare("SELECT value FROM meta WHERE key = ?").get("2fa:" + userId); try { return r ? JSON.parse(r.value) : null; } catch (e) { return null; } }
+  saveTwoFactor(userId, rec) {
+    if (rec) this.db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run("2fa:" + userId, JSON.stringify(rec));
+    else this.db.prepare("DELETE FROM meta WHERE key = ?").run("2fa:" + userId);
+  }
+  twoFactor(userId) { const r = this.twoFactorRecord(userId); return { on: !!(r && r.on), since: r && r.on ? r.since : null, recoveryLeft: r && r.on ? r.recovery.length : 0 }; }
+  /** Nowy klucz do zeskanowania; działa dopiero po potwierdzeniu kodem (enableTwoFactor). */
+  startTwoFactor(userId) { const secret = newSecret(); this.saveTwoFactor(userId, { on: false, secret }); return secret; }
+  enableTwoFactor(userId, code) {
+    const r = this.twoFactorRecord(userId); if (!r || r.on) return null;
+    const step = verifyCode(r.secret, code); if (step === null) return null;
+    const codes = newRecoveryCodes();
+    this.saveTwoFactor(userId, { on: true, secret: r.secret, step, since: nowIso(), recovery: codes.map(recoveryHash) });
+    return codes;
+  }
+  /** Kod z aplikacji (jednorazowy w swoim okresie) albo kod zapasowy (usuwany po użyciu). Zwraca „totp” | „recovery” | null. */
+  checkSecondFactor(userId, code) {
+    const r = this.twoFactorRecord(userId); if (!r || !r.on) return null;
+    const step = verifyCode(r.secret, code, r.step);
+    if (step !== null) { this.saveTwoFactor(userId, Object.assign(r, { step })); return "totp"; }
+    const h = recoveryHash(code), i = r.recovery.indexOf(h);
+    if (i < 0) return null;
+    r.recovery.splice(i, 1); this.saveTwoFactor(userId, r); return "recovery";
   }
   /* ---------------- sesje ---------------- */
   createSession(userId, ip, ua) {
@@ -574,6 +616,13 @@ export class Store {
     if (!u || R.statusOf(u) !== "ACTIVE" || u.emailUnverified) { this.dropSession(token); return null; }
     if (now - Date.parse(s.last_seen) > 15000) this.db.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").run(new Date(now).toISOString(), s.token_hash);
     return { userId: s.user_id, user: u };
+  }
+  /** Czy sesja nadal trwa — bez przedłużania czasu bezczynności (kontrola otwartych połączeń na żywo). */
+  sessionAlive(tokenHash) {
+    const s = this.db.prepare("SELECT user_id, last_seen, expires_at FROM sessions WHERE token_hash = ?").get(tokenHash);
+    if (!s || Date.parse(s.expires_at) < Date.now() || Date.now() - Date.parse(s.last_seen) > this.cfg.session.idleMinutes * 60000) return false;
+    const u = this.state && R.byId(this.state.users, s.user_id);
+    return !!u && R.statusOf(u) === "ACTIVE" && !u.emailUnverified;
   }
   dropSession(token) { if (token) this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token)); }
   dropUserSessions(userId, exceptToken) {
@@ -722,7 +771,7 @@ export class Store {
     const stats = Object.fromEntries(this.db.prepare("SELECT status, COUNT(*) AS n FROM outbox GROUP BY status").all().map(r => [r.status, r.n]));
     return { rows, stats };
   }
-  dropAccount(userId) { this.tx(() => { this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId); this.db.prepare("DELETE FROM accounts WHERE user_id = ?").run(userId); }); }
+  dropAccount(userId) { this.tx(() => { this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId); this.db.prepare("DELETE FROM accounts WHERE user_id = ?").run(userId); this.saveTwoFactor(userId, null); }); }
 
   /* ---------------- kopie zapasowe ---------------- */
   backup(reason = "manual") {
@@ -732,33 +781,69 @@ export class Store {
     // SQLite: VACUUM INTO; PostgreSQL: spójny obraz bazy zapisany w tym samym formacie pliku .sqlite
     // (jedna procedura przywracania i wycofania dla obu silników)
     if (this.pg) exportPgToSqlite(this.db, file); else this.db.snapshotTo(file);
+    this.verifyBackup(file);
     try { this.db.prepare("INSERT INTO meta(key, value) VALUES ('last_backup', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(nowIso()); } catch (e) { /* baza sprzed tabeli meta */ }
     this.pruneBackups();
     this.log("INFO", `Kopia zapasowa: ${name}`);
     let scans = null; try { scans = this.syncScans(); } catch (e) { this.log("WARN", "Kopia skanów: " + e.message); }
+    if (this.cfg.backup.background) { this.shareInBackground(); return { ok: true, name, file, copies: [], scans }; }
     return { ok: true, name, file, copies: this.copyBackup(file, name), scans };
+  }
+  /**
+   * Kontrola gotowej kopii: spójność pliku i ten sam stan danych, co w pracującej bazie (rewizja i głowa dziennika).
+   * Kopia, której nie dałoby się przywrócić, nie jest uznawana za kopię: zmiana nazwy na „…uszkodzona” i błąd w dzienniku.
+   */
+  verifyBackup(file) {
+    let problem = "";
+    try {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        const chk = Object.values(db.prepare("PRAGMA integrity_check(1)").get() || {})[0];
+        if (chk !== "ok") problem = String(chk);
+        else {
+          const one = (d, sql) => Object.values(d.prepare(sql).get() || { x: null })[0], HEAD = "SELECT hash AS x FROM journal ORDER BY seq DESC LIMIT 1";
+          const head = this.db.hasTable("journal") ? one(db, HEAD) : null;
+          // --backup-now obok pracującego serwera: baza mogła pójść dalej — wtedy głowa dziennika kopii musi być w dzienniku bazy
+          const moved = head && head !== one(this.db, HEAD);
+          if (moved && !this.db.prepare("SELECT 1 AS x FROM journal WHERE hash = ?").get(head)) problem = "dziennik kopii nie należy do tej bazy";
+          if (!moved) for (const sql of ["SELECT sha256 AS x FROM state WHERE id = 1", HEAD, "SELECT COUNT(*) AS x FROM rows", "SELECT COUNT(*) AS x FROM accounts"])
+            if (this.db.hasTable(/FROM (\w+)/.exec(sql)[1]) && one(db, sql) !== one(this.db, sql)) { problem = "zawartość różni się od bazy (" + /FROM (\w+)/.exec(sql)[1] + ")"; break; }
+        }
+      } finally { db.close(); }
+    } catch (e) { problem = e.message; }
+    if (!problem) return;
+    const bad = file.replace(/\.sqlite$/, ".uszkodzona");
+    try { renameSync(file, bad); } catch (e) { /* plik zostaje pod dotychczasową nazwą */ }
+    this.log("ERROR", `KOPIA ZAPASOWA NIEUDANA — plik nie przeszedł kontroli: ${problem} (${bad})`);
+    throw new Error("Kopia zapasowa nie przeszła kontroli: " + problem);
   }
   /**
    * 3.12: druga kopia w folderze firmy (np. udział sieciowy \\ue.cz\EPRPL\Data\BIOMASA\kopie, BACKUP_COPY_TO).
    * Baza zostaje na dysku lokalnym (SQLite w trybie WAL nie może pracować na udziale SMB) — na udział trafia tylko gotowy plik kopii.
    * Brak połączenia (VPN rozłączony) nie zatrzymuje serwera: kopia lokalna jest zawsze, błąd udziału trafia do dziennika.
    */
-  copyBackup(file, name) {
-    const out = [];
-    for (const dir of this.cfg.backup.copyTo || []) {
-      try {
-        mkdirSync(dir, { recursive: true });
-        copyFileSync(file, join(dir, name));
-        const limit = Date.now() - this.cfg.backup.keepDays * 86400000;
-        for (const f of readdirSync(dir)) if (/^resinvest-.*-(auto|daily)\.sqlite$/.test(f)) { try { if (statSync(join(dir, f)).mtimeMs < limit) unlinkSync(join(dir, f)); } catch (e) {} }
-        out.push({ dir, ok: true });
-        this.log("INFO", `Kopia w folderze firmy: ${join(dir, name)}`);
-      } catch (e) {
-        out.push({ dir, ok: false, error: e.message });
-        this.log("WARN", `Kopia w folderze firmy NIEUDANA (${dir}) — sprawdź połączenie VPN / dostęp do udziału: ${e.message}`);
-      }
-    }
-    return out;
+  copyBackup(file, name) { return copyBackupTo(this.cfg.backup.copyTo, file, name, this.cfg.backup, (l, m) => this.log(l, m)); }
+  /**
+   * Kopia do folderu firmy w osobnym procesie (pracujący serwer): najnowsza kopia bazy i brakujące skany.
+   * Jeden proces naraz; zlecenia z tego czasu łączą się w jedno kolejne. Proces zawieszony na udziale jest kończony po 30 min.
+   */
+  shareInBackground() {
+    if (!(this.cfg.backup.copyTo || []).length) return;
+    if (this.shareProc) { this.shareAgain = true; return; }
+    const b = this.cfg.backup, p = this.shareProc = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(ROOT, "server", "share-copy.mjs")], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, timeout: 1800000 });
+    let text = "";
+    p.stdout.setEncoding("utf8"); p.stdout.on("data", x => { text += x; });
+    p.stdin.on("error", () => { /* proces zakończył się wcześniej */ });
+    p.stdin.end(JSON.stringify({ dirs: b.copyTo, key: b.key || "", keepDays: b.keepDays, backupDir: this.cfg.backupDir, scansDir: this.cfg.scansDir }));
+    const done = err => {
+      if (this.shareProc !== p) return;
+      this.shareProc = null; let failed = !!err;
+      for (const line of text.split("\n")) { try { const m = JSON.parse(line); this.log(m.level === "INFO" ? "INFO" : "WARN", String(m.text)); if (m.level !== "INFO") failed = true; } catch (e) { /* pusty wiersz */ } }
+      if (err) this.log("WARN", "Kopia w folderze firmy NIEUDANA: " + err);
+      this.shareRetryAt = failed ? Date.now() + 2 * 3600000 : 0;            // udział wróci (VPN) — ponowienie co 2 godziny
+      if (this.shareAgain) { this.shareAgain = false; this.shareInBackground(); }
+    };
+    p.on("error", e => done(e.message)); p.on("close", (code, signal) => done(signal ? "przekroczony czas (" + signal + ")" : ""));
   }
   /* ---------------- 3.14: skany dokumentów ---------------- */
   /** Bezpieczna ścieżka pliku skanu („SKANY MAJ 2026/plik.jpg”) — tylko wewnątrz folderu skanów. */
@@ -788,26 +873,12 @@ export class Store {
   syncScans() {
     const src = this.cfg.scansDir, out = { files: 0, copied: 0, targets: [] };
     if (!existsSync(src)) return out;
-    const targets = [this.cfg.scansBackupDir].concat((this.cfg.backup.copyTo || []).map(d => join(d, "skany")));
+    const targets = [this.cfg.scansBackupDir].concat(this.cfg.backup.background ? [] : (this.cfg.backup.copyTo || []).map(d => join(d, "skany")));
     for (const dst of targets) {
-      let copied = 0;
-      try {
-        for (const folder of readdirSync(src)) {
-          if (!/^SKANY [A-ZĄĆĘŁŃÓŚŹŻ]+ \d{4}$/.test(folder)) continue;
-          const sd = join(src, folder), dd = join(dst, folder);
-          for (const f of readdirSync(sd)) {
-            if (f.includes(".tmp-")) continue;
-            const sp = join(sd, f), dp = join(dd, f), st = statSync(sp);
-            if (dst === targets[0]) out.files++;
-            let same = false; try { same = statSync(dp).size === st.size; } catch (e) { /* brak w kopii */ }
-            if (!same) { mkdirSync(dd, { recursive: true }); copyFileSync(sp, dp); copied++; }
-          }
-        }
-        out.targets.push({ dir: dst, ok: true, copied }); out.copied += copied;
-      } catch (e) {
-        out.targets.push({ dir: dst, ok: false, error: e.message });
-        this.log("WARN", `Kopia skanów NIEUDANA (${dst}): ${e.message}`);
-      }
+      // poza serwer trafiają pliki zaszyfrowane (gdy jest BACKUP_KEY)
+      const r = mirrorScans(src, dst, dst === targets[0] ? "" : this.cfg.backup.key, (l, m) => this.log(l, m));
+      if (dst === targets[0]) out.files = r.files;
+      out.targets.push(r.target); if (r.target.ok) out.copied += r.copied;
     }
     if (out.copied) this.log("INFO", `Kopia skanów: ${out.copied} nowych plików (${out.files} w folderze skanów)`);
     return out;
@@ -820,6 +891,13 @@ export class Store {
   pruneBackups() {
     const limit = Date.now() - this.cfg.backup.keepDays * 86400000;
     for (const b of this.listBackups()) if (Date.parse(b.created) < limit && /-(auto|daily)\.sqlite$/.test(b.name)) { try { unlinkSync(join(this.cfg.backupDir, b.name)); } catch (e) {} }
+  }
+  /** Dzienniki tekstowe serwera starsze niż rok (dziennik zmian i audyt w bazie nie są nigdy usuwane). */
+  pruneLogs(days = 365) {
+    const dir = join(this.cfg.dataDir, "logs"), limit = Date.now() - days * 86400000;
+    let n = 0;
+    try { for (const f of readdirSync(dir)) if (/^server-\d{4}-\d\d-\d\d\.log$/.test(f) && Date.parse(f.slice(7, 17)) < limit) { unlinkSync(join(dir, f)); n++; } } catch (e) { /* brak folderu dzienników */ }
+    return n;
   }
   lastBackup() { const r = this.db.prepare("SELECT value FROM meta WHERE key = 'last_backup'").get(); return r ? r.value : null; }
   /** Kopia automatyczna: raz dziennie po wskazanej godzinie, oraz przy starcie, jeśli ostatnia jest starsza niż 24 h. */

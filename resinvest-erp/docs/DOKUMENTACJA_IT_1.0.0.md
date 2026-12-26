@@ -1,7 +1,7 @@
 # ResInvest ERP 1.0.0 — dokumentacja techniczna dla działu IT
 
 Odpowiedź na dokument „Wymagania dotyczące aplikacji i infrastruktury serwerowej”.
-Stan na 23.12.2026, wersja programu **1.0.0**. Autor: Mateusz Roesner.
+Stan na 26.12.2026, wersja programu **1.0.0**. Autor: Mateusz Roesner.
 
 Dokument opisuje program w stanie faktycznym. Rzeczy, których program jeszcze nie ma albo które wymagają decyzji
 działu IT, są wyraźnie oznaczone w rozdziale 6 „Ograniczenia i rekomendacje”.
@@ -34,11 +34,11 @@ Interfejs jest w trzech językach: polskim, czeskim i angielskim. Działa na kom
 
 | Warstwa | Technologia |
 |---|---|
-| Serwer | **Node.js 22 LTS** (JavaScript, moduły ES), wbudowany moduł `node:http`; bez frameworka WWW |
-| Baza danych | **PostgreSQL 14+** (tryb firmowy, zalecany 16 lub 17) albo **SQLite** wbudowany w Node.js (`node:sqlite`, tryb jednostanowiskowy / awaryjny) |
+| Serwer | **Node.js 24 LTS** (JavaScript, moduły ES), wbudowany moduł `node:http`; bez frameworka WWW |
+| Baza danych | **PostgreSQL 17** (tryb firmowy, dołączony do instalatora; własny serwer PostgreSQL firmy od wersji 14) albo **SQLite** wbudowany w Node.js (`node:sqlite`, tryb jednostanowiskowy / awaryjny) |
 | Klient | jedna strona HTML5 + JavaScript (bez frameworka, bez zasobów pobieranych z internetu), działa w przeglądarce |
 | Aplikacja mobilna | Android (WebView z tym samym programem), pobierana z serwera firmy |
-| Instalator | Inno Setup (Windows x64), w zestawie środowisko Node.js z weryfikacją sumy SHA-256 |
+| Instalator | Inno Setup (Windows x64), w zestawie Node.js 24, PostgreSQL 17 i biblioteki Visual C++, każdy składnik sprawdzany sumą SHA-256; serwer i baza działają jako usługi Windows |
 | Testy | `node:test` (testy jednostkowe i serwerowe), Playwright / Chromium (testy interfejsu) |
 
 Zasada konstrukcji: jeden silnik reguł biznesowych (`app/src/engine.js` i moduły) działa i w serwerze, i w przeglądarce,
@@ -48,13 +48,15 @@ więc reguły (stany, uprawnienia, izolacja magazynów) są sprawdzane **na serw
 
 Program jest kompletny funkcjonalnie dla zakresu z punktu 1.1 i przeszedł testy automatyczne:
 
-| Rodzaj testu | Wynik (16.12.2026) |
+| Rodzaj testu | Wynik (26.12.2026, Node.js 24.24.0, PostgreSQL 17.12) |
 |---|---|
-| Testy jednostkowe (silnik, reguły, raporty) | 270 zaliczonych, 0 błędów |
-| Testy serwera (logowanie, sesje, poczta, kopie, aktualizacje, waga, EUDR) | 96 zaliczonych, 0 błędów |
-| Testy interfejsu w przeglądarce (13 zestawów) | zaliczone; jeden zestaw nie wykonał się z powodu awarii przeglądarki testowej w środowisku budowania (ten sam objaw na poprzedniej wersji) |
-| Test obciążeniowy | 40 stanowisk jednocześnie, 5319 żądań, **0 błędów**, spójność danych potwierdzona |
+| Testy jednostkowe (silnik, reguły, raporty) | 270 / 270 |
+| Testy serwera (logowanie, 2FA, HTTPS, kopie, poczta, aktualizacje, waga, EUDR) | 112 / 112 |
+| Testy PostgreSQL 17 (zakładanie bazy, migracja, odporność, współbieżność) | 58 / 58 |
+| Testy interfejsu w przeglądarce (14 zestawów) | 651 / 651 |
+| Test obciążeniowy na PostgreSQL 17 | 40 stanowisk jednocześnie, 3561 żądań, **0 błędów**, spójność danych potwierdzona |
 | Automatyczny test bezpieczeństwa | **64 / 64** kontroli zaliczonych |
+| Instalator i usługi Windows | sprawdzone w Wine na Linuksie, **jeszcze nie na prawdziwym Windows** (rozdz. 6) |
 
 Szczegóły pomiarów: `docs/TESTY_1.0.0.md`.
 
@@ -86,8 +88,8 @@ W repozytorium programu (`resinvest-erp/`):
 
 | Wariant | System | Uwagi |
 |---|---|---|
-| **Zalecany (instalator)** | **Windows Server 2019 / 2022 / 2025** albo Windows 10 / 11, **64-bit** | instalator `.exe` wymaga uprawnień administratora; środowisko Node.js jest w instalatorze |
-| Możliwy (bez instalatora) | Linux x64, np. Ubuntu Server 22.04 / 24.04, Debian 12 | Node.js ≥ 22.13 z pakietów dystrybucji lub nodejs.org; uruchomienie ręczne (rozdz. 5.2.6). Na Linuksie program jest budowany i testowany |
+| **Zalecany (instalator)** | **Windows Server 2019 / 2022 / 2025** albo Windows 10 / 11, **64-bit** | instalator `.exe` wymaga uprawnień administratora; Node.js 24 i PostgreSQL 17 są w instalatorze |
+| Możliwy (bez instalatora) | Linux x64, np. Ubuntu Server 22.04 / 24.04, Debian 12 | Node.js ≥ 24 z nodejs.org lub repozytorium NodeSource; uruchomienie ręczne (rozdz. 5.2.6). Na Linuksie program jest budowany i testowany |
 
 Klienci: przeglądarka **Chrome, Edge lub Firefox** w aktualnej wersji (Windows, macOS, Linux), Safari na iPadzie,
 aplikacja na Android 8+. Na stanowiskach nie trzeba niczego instalować.
@@ -114,22 +116,30 @@ Przy bazie ok. 3000 operacji pełny stan wysyłany do przeglądarki ma ok. 7 MB.
 
 | | Tryb firmowy (zalecany) | Tryb awaryjny / jednostanowiskowy |
 |---|---|---|
-| Silnik | **PostgreSQL 14 lub nowszy** (zalecany 16 / 17) | SQLite (wbudowany w Node.js, bez instalacji) |
-| Położenie | ten sam serwer albo osobny serwer bazy w sieci | plik `C:\ProgramData\ResInvestERP\resinvest.sqlite` |
+| Silnik | **PostgreSQL 17** (17.12 w instalatorze) albo własny serwer PostgreSQL 14+ | SQLite (wbudowany w Node.js, bez instalacji) |
+| Położenie | ten sam serwer (`C:\ProgramData\ResInvestERP-DB\17`, usługa `ResInvestERP-DB`) albo osobny serwer bazy w sieci | plik `C:\ProgramData\ResInvestERP\resinvest.sqlite` |
 | Konto | osobne konto `resinvest_app` **bez uprawnień administratora**, baza `resinvest` | — |
 | Kodowanie | UTF-8 | UTF-8 |
-| Połączenie | TCP 5432, opcjonalnie TLS (`DB_SSL`, `DB_SSL_CA`) | plik lokalny, tryb WAL, `synchronous=FULL` |
+| Połączenie | baza z instalatora: tylko `127.0.0.1`, pierwszy wolny port od 5432; osobny serwer: TCP 5432, opcjonalnie TLS (`DB_SSL`, `DB_SSL_CA`) | plik lokalny, tryb WAL, `synchronous=FULL` |
 
-Instalator ma stronę „Baza danych”: z jednorazowo podanym hasłem administratora PostgreSQL (`postgres`) zakłada konto
-i bazę programu, przenosi dane z SQLite z kontrolą zgodności każdej tabeli i dopiero wtedy przełącza serwer na PostgreSQL.
-Hasło administratora PostgreSQL **nie jest zapisywane**. Hasło konta programu trafia tylko do `server.env`.
+Instalator ma stronę „Baza danych” z trzema możliwościami:
+
+1. **PostgreSQL 17 na tym komputerze** (domyślnie). Instalator sam tworzy bazę, konto programu i usługę Windows. Hasła są
+   losowe: konta programu w `server.env`, administratora bazy w `C:\ProgramData\ResInvestERP-DB\administrator-bazy.env`
+   (oba pliki dostępne tylko dla administratorów i konta usługi).
+2. **Istniejący serwer PostgreSQL firmy.** Z jednorazowo podanym hasłem administratora instalator zakłada konto i bazę
+   programu. To hasło **nie jest zapisywane**.
+3. **Bez PostgreSQL** (SQLite, tryb jednostanowiskowy).
+
+Przy aktualizacji dane z SQLite są przenoszone z kontrolą zgodności każdej tabeli i dopiero potem serwer przełącza się na
+PostgreSQL. Błąd na dowolnym etapie zostawia program na dotychczasowej bazie.
 Struktura tabel: rozdz. 5.3.3.
 
 ### 2.4 Architektura
 
 Aplikacja **klient–serwer, internetowa** (przeglądarka ↔ serwer HTTP w sieci firmy). Szczegóły i schemat: rozdz. 5.1.
 
-- Serwer: jeden proces Node.js (ResInvest ERP Serwer). Obsługuje API, sesje, kopie zapasowe i pocztę, serwuje program.
+- Serwer: jeden proces Node.js (usługa Windows `ResInvestERP`, start z systemem, bez logowania użytkownika). Obsługuje API, sesje, kopie zapasowe i pocztę, serwuje program.
 - Klient: program otwierany w przeglądarce pod adresem serwera, np. `http://serwer-erp:8080`.
 - Powiadomienia na żywo: Server-Sent Events (to samo połączenie HTTP). Synchronizacja wysyła tylko zmiany od ostatniej rewizji.
 - Dodatkowo istnieje tryb lokalny (offline) jednego stanowiska z danymi w przeglądarce. Służy do szkoleń i pokazów,
@@ -140,7 +150,7 @@ Aplikacja **klient–serwer, internetowa** (przeglądarka ↔ serwer HTTP w siec
 | Połączenie | Kierunek | Port / protokół | Wymagane |
 |---|---|---|---|
 | Przeglądarki i aplikacja Android → serwer programu | przychodzący | **TCP 8080**, HTTP (HTTPS po skonfigurowaniu certyfikatu) — port do zmiany w `config\server.config.json` | tak |
-| Serwer programu → PostgreSQL | wewnętrzny | TCP 5432 | tak (tryb firmowy) |
+| Serwer programu → PostgreSQL | wewnętrzny (baza z instalatora: tylko `127.0.0.1`, niedostępna z sieci) | TCP 5432 | tak (tryb firmowy) |
 | Serwer → serwer poczty (zaproszenia, reset hasła, wysyłka raportów) | wychodzący | SMTP 465 (SSL) lub 587 (STARTTLS), albo HTTPS 443 (Resend) | zalecane |
 | Serwer → miernik wagi RHEWA 82c | wychodzący | TCP (port karty Ethernet miernika / konwertera RS-232→Ethernet) albo port COM | tylko z modułem wagi |
 | Serwer → kamery przy wadze | wychodzący | HTTP/HTTPS (pobieranie zdjęcia z kamery) | tylko z modułem wagi |
@@ -164,7 +174,7 @@ tylko przez **VPN** (np. FortiVPN) albo reverse proxy z HTTPS. Serwera nie nale�
 
 ### 2.7 Chmura czy serwer lokalny
 
-Program działa w obu wariantach. Wymaga tylko maszyny z Windows lub Linux, Node.js 22 i PostgreSQL:
+Program działa w obu wariantach. Na Windows wszystko jest w instalatorze; na Linuksie potrzebne są Node.js 24 i PostgreSQL 17:
 
 | Wariant | Uwagi |
 |---|---|
@@ -184,13 +194,15 @@ Program nie jest usługą typu SaaS i nie wymaga konta u żadnego dostawcy.
 | Login | firmowy adres e-mail (z dozwolonych domen) i hasło |
 | Hasła | skrót **scrypt** z solą (serwer); co najmniej 8 znaków, litery i cyfry, bez loginu w haśle; zmiana hasła startowego wymagana przy pierwszym logowaniu |
 | Blokada | konto blokowane na 15 min po 5 błędnych hasłach; limit 40 prób logowania na 15 min z jednego adresu IP; ten sam komunikat dla złego hasła i nieistniejącego konta |
+| Drugi składnik (2FA) | kody jednorazowe TOTP z aplikacji w telefonie (Microsoft / Google Authenticator), kody zapasowe; włącza użytkownik w profilu, działa bez internetu. Administrator może 2FA wyłączyć przy utracie telefonu |
+| Hasło startowe | do czasu zmiany działa tylko na komputerze serwera, z innego komputera jest odrzucane |
 | Sesja | losowy token (≥ 256 bitów) w ciasteczku `HttpOnly`, `SameSite=Strict` (z HTTPS także `Secure`); w bazie tylko skrót tokenu; wygaśnięcie po 30 min bezczynności i maks. 12 h |
 | CSRF | wymagany nagłówek aplikacji `X-RIW` i zgodność nagłówka `Origin` dla każdego zapisu |
 | Linki e-mail | zaproszenie ważne 72 h, reset hasła 1 h, potwierdzenie adresu 48 h; jednorazowe, w bazie tylko skrót |
 | Role | Administrator, Kierownik, Magazynier, Obserwator (odczyt), Audytor (odczyt i dziennik); uprawnienia szczegółowe (40 pozycji) do zmiany przez administratora |
 | Izolacja magazynów | użytkownik widzi i zmienia tylko dane przypisanych magazynów. **Serwer** przycina dane przed wysłaniem i odrzuca operacje na cudzym magazynie |
 
-Logowania przez Microsoft 365 / Google (SSO) ani drugiego składnika (2FA) **jeszcze nie ma** (rozdz. 6).
+Logowania przez Microsoft 365 / Google (SSO) **jeszcze nie ma** (rozdz. 6).
 
 ### 3.2 Przetwarzane dane
 
@@ -212,9 +224,12 @@ kontaktowym i służbowym, więc dział IT / IOD powinien ująć system w rejest
 |---|---|
 | Hasła użytkowników | scrypt z solą; hasła nie są nigdy przechowywane ani logowane jawnie |
 | Hasła i klucze integracji (poczta, baza, waga, kamery) | tylko w pliku `C:\ProgramData\ResInvestERP\server.env` na serwerze; nigdy nie trafiają do przeglądarki ani do repozytorium kodu |
-| Transmisja | HTTPS wbudowany w serwer (pliki certyfikatu PEM w `tls.cert` / `tls.key`) albo reverse proxy (IIS / nginx). **Bez certyfikatu serwer działa po HTTP**, co jest dopuszczalne tylko w zaufanej sieci LAN lub przez VPN |
+| Transmisja | HTTPS wbudowany w serwer: jedno polecenie (menu Start → HTTPS) tworzy certyfikat urzędu firmy i serwera, można też użyć własnego certyfikatu (`TLS_CERT` / `TLS_KEY`) albo reverse proxy (IIS / nginx). **Bez certyfikatu serwer działa po HTTP**, co jest dopuszczalne tylko w zaufanej sieci LAN lub przez VPN |
 | Połączenie z PostgreSQL | opcjonalnie TLS (`DB_SSL=require`, `DB_SSL_CA`) |
-| Dane na dysku | program **sam nie szyfruje** bazy ani plików. Zalecane szyfrowanie woluminu (BitLocker / LUKS) i ograniczenie dostępu do `C:\ProgramData\ResInvestERP` do konta serwera i administratorów |
+| Dane na dysku | folder danych i folder bazy dostępne tylko dla administratorów i konta usługi (instalator ustawia uprawnienia NTFS). Baza na dysku serwera **nie jest szyfrowana przez program**, zalecany BitLocker / LUKS |
+| Druga kopia poza serwerem | po ustawieniu klucza (`BACKUP_KEY`, menu Start) kopie bazy i skanów trafiają na udział zaszyfrowane AES-256-GCM. Klucz trzeba przechować poza serwerem: bez niego kopii nie da się odczytać |
+| Kontrola kopii | każda kopia bazy jest po zapisie otwierana i sprawdzana (integralność, sumy kontrolne, łańcuch dziennika); błąd jest widoczny w programie i dzienniku |
+| Konta usług | usługi serwera i bazy działają na osobnych kontach bez uprawnień administratora |
 | Integralność | dziennik zmian z łańcuchem skrótów **SHA-256** i sumy kontrolne stanu; kontrola poleceniem `--check` (`ResInvestERP-Kontrola.cmd`) |
 | Historia audytowa | nie ma polecenia usuwającego dziennik; dokumentów się nie usuwa (tylko anulowanie / korekta z powodem); import kopii zachowuje wcześniejszy audyt |
 | Pliki od użytkowników | typ skanu rozpoznawany po zawartości (PDF, JPG, PNG, WEBP, HEIC, TIFF), limit 25 MB na plik i 80 skanów na dokument, nazwy plików nadaje serwer (brak path traversal) |
@@ -226,7 +241,7 @@ Wykonano **wewnętrzny automatyczny test bezpieczeństwa** (`tools/pentest.mjs`,
 dostęp bez logowania, przejęcie konfiguracji, CSRF, izolacja magazynów (IDOR), eskalacja uprawnień, ochrona historii
 audytowej, path traversal, wstrzyknięcia HTML / SQL, zbyt duże żądania, nagłówki, sesje po wylogowaniu, blokada haseł,
 limit prób z IP, enumeracja kont. Test wykrył jedną lukę (import kopii kasował wcześniejszy audyt), którą poprawiono
-w 1.0.0.
+w 1.0.0. Osobny zestaw `tests/security100.test.mjs` sprawdza 2FA, szyfrowanie kopii, HTTPS, zaufane proxy i hasło startowe.
 
 **Nie wykonano** testu penetracyjnego przez niezależną firmę ani skanowania infrastruktury docelowej. Zalecamy taki test
 przed udostępnieniem programu spoza sieci firmy. Wyniki: `docs/TESTY_1.0.0.md`.
@@ -236,10 +251,10 @@ przed udostępnieniem programu spoza sieci firmy. Wyniki: `docs/TESTY_1.0.0.md`.
 - **Zależności:** program ma tylko jedną bibliotekę zewnętrzną, sterownik PostgreSQL `pg` z 13 pakietami pomocniczymi
   (licencje MIT / ISC). Reszta to moduły wbudowane w Node.js. Mała liczba zależności zmniejsza powierzchnię ataku.
   Kontrola: `npm audit` przy każdej budowie wersji.
-- **Node.js:** instalator zawiera konkretną wersję Node.js 22 LTS (obecnie 22.22.2) sprawdzaną sumą SHA-256. Poprawki
-  bezpieczeństwa Node.js wymagają zbudowania nowego instalatora (zmiana `NODE_VERSION`). Linia 22 LTS ma wsparcie
-  bezpieczeństwa do kwietnia 2027, więc przed tym terminem trzeba przejść na Node.js 24 LTS.
-- **PostgreSQL i system:** aktualizacje wydawane przez producentów instaluje dział IT według standardowej polityki firmy.
+- **Node.js:** instalator zawiera Node.js 24 LTS (obecnie 24.24.0) sprawdzany sumą SHA-256. Poprawki bezpieczeństwa Node.js
+  dostarcza nowy instalator programu (wersje w `tools/fetch-runtime.mjs`). Linia 24 LTS ma wsparcie do kwietnia 2028.
+- **PostgreSQL 17** (obecnie 17.12) z instalatora aktualizuje się razem z programem (wydania 17.x bez migracji danych);
+  linia 17 ma wsparcie do listopada 2029. Własny serwer PostgreSQL i system Windows aktualizuje dział IT.
 - **Program:** nowa wersja to nowy instalator. Aktualizacja w miejscu: instalator zatrzymuje serwer, robi kopię
   `przed-aktualizacja-<wersja>`, nie usuwa danych i nie pozwala zainstalować starszej wersji na nowszą bazę (rozdz. 5.4.3).
 - Zgłoszenia luk przyjmuje autor programu. Poprawka trafia do repozytorium, a do firmy jako nowy instalator z opisem zmian
@@ -270,7 +285,7 @@ przed udostępnieniem programu spoza sieci firmy. Wyniki: `docs/TESTY_1.0.0.md`.
 ```
  Stanowiska (przeglądarka, telefon Android)            Serwer firmy (Windows Server / Linux)
  ┌──────────────────────────────┐   HTTP(S) :8080     ┌───────────────────────────────────────────────┐
- │ ResInvest_ERP.html           │ ◀────────────────▶  │ ResInvest ERP Serwer (Node.js 22, 1 proces)   │
+ │ ResInvest_ERP.html           │ ◀────────────────▶  │ ResInvest ERP Serwer (Node.js 24, 1 proces)   │
  │  · interfejs PL / CS / EN    │   API JSON + SSE    │  · API /api/*, sesje, CSRF, limity            │
  │  · silnik reguł (kopia)      │                     │  · silnik reguł (engine.js) — weryfikacja     │
  │  · bez danych na dysku       │                     │  · izolacja magazynów, uprawnienia            │
@@ -296,8 +311,9 @@ Struktura instalacji (Windows):
 
 | Ścieżka | Zawartość |
 |---|---|
-| `C:\Program Files\ResInvest ERP\` | program: `server\`, `app\`, `runtime\node.exe`, `node_modules\` (sterownik PostgreSQL), `config\server.config.json`, skrypty `.cmd` |
-| `C:\ProgramData\ResInvestERP\` | **dane**: `server.env` (hasła i klucze), `resinvest.sqlite` (tryb SQLite), `skany\`, `backups\`, `logs\`, `mail-outbox\` |
+| `C:\Program Files\ResInvest ERP\` | program: `server\`, `app\`, `runtime\` (`node.exe`, `riw-service.exe`), `pgsql\` (PostgreSQL 17), `node_modules\` (sterownik PostgreSQL), `config\server.config.json`, skrypty `.cmd` |
+| `C:\ProgramData\ResInvestERP\` | **dane**: `server.env` (hasła i klucze), `resinvest.sqlite` (tryb SQLite), `skany\`, `backups\`, `logs\`, `mail-outbox\`, `tls\` (certyfikaty) |
+| `C:\ProgramData\ResInvestERP-DB\` | baza PostgreSQL 17 z instalatora (`17\`) i hasło administratora bazy |
 
 Dane w `ProgramData` nie są usuwane przy aktualizacji ani deinstalacji.
 
@@ -306,7 +322,8 @@ Dane w `ProgramData` nie są usuwane przy aktualizacji ani deinstalacji.
 #### 5.2.1 Przygotowanie
 
 1. Maszyna z Windows Server x64 (rozdz. 2.1–2.2), stały adres IP lub nazwa DNS (np. `erp.resinvest.local`).
-2. **PostgreSQL 16 lub 17** (instalator EDB dla Windows) na tym samym serwerze albo osobnym. Zanotuj hasło konta `postgres`.
+2. PostgreSQL nie trzeba instalować: wersja 17 jest w instalatorze. Tylko gdy baza ma być na innym serwerze firmy, przygotuj
+   jego adres i hasło konta `postgres`.
 3. Dane serwera poczty (SMTP firmy: host, port, konto, hasło) albo klucz Resend.
 4. Opcjonalnie: certyfikat TLS (PEM) dla nazwy serwera, udział sieciowy na kopie, adres miernika wagi.
 
@@ -317,61 +334,72 @@ Inne edycje: `ResInvestERP_GoogleSerwer.exe`, `ResInvestERP_SerwerNoLimit.exe`. 
 więc aktualizują się w miejscu.
 
 1. Uruchom instalator jako administrator i wybierz składnik **Serwer wielostanowiskowy**.
-2. Zadania: „Zezwól na dostęp z sieci lokalnej” (reguła zapory dla TCP 8080) i opcjonalnie „Uruchamiaj serwer przy
-   logowaniu do Windows” (zamiast tego zalecane jest zadanie harmonogramu, punkt 5.2.5).
-3. Strona **Baza danych PostgreSQL**: serwer `127.0.0.1` lub adres serwera bazy, port `5432`, baza `resinvest`,
-   konto `resinvest_app`. Hasło konta pozostaw puste, a instalator wygeneruje silne hasło. Podaj login i hasło
-   administratora PostgreSQL (używane jednorazowo, nie są zapisywane).
+2. Zadania: „Zezwól na dostęp z sieci lokalnej” (reguła zapory dla TCP 8080) i „Uruchamiaj serwer
+   razem z Windows” (usługa, domyślnie włączone, punkt 5.2.5).
+3. Strona **Baza danych**: „PostgreSQL 17 na tym komputerze” (domyślnie, bez dodatkowych pytań). Dla istniejącego serwera
+   podaj adres, port `5432`, bazę `resinvest`, konto `resinvest_app` (puste hasło = instalator wygeneruje silne) oraz login
+   i hasło administratora PostgreSQL (używane jednorazowo, nie są zapisywane).
 4. Strona **Poczta**: host, port, szyfrowanie (SSL 465 / STARTTLS 587), konto i hasło. Hasło zapisuje się tylko
    w `server.env`. Pocztę można też ustawić później w programie (Poczta → Konfiguracja poczty).
-5. Po instalacji: otwórz `http://<serwer>:8080` i zaloguj się kontem startowym administratora
-   (`magazyn@resinvest.group`, hasło startowe z instalacji). Program wymusi zmianę hasła.
+5. Po instalacji **na komputerze serwera** otwórz `http://localhost:8080` i zaloguj się kontem startowym administratora
+   (`magazyn@resinvest.group`, hasło startowe z instalacji). Program wymusi zmianę hasła. Do tego czasu hasło startowe nie
+   działa z innych komputerów.
+
+Instalacja cicha: `/VERYSILENT /DBMODE=local` (PostgreSQL 17) albo `/DBMODE=sqlite`.
 
 #### 5.2.3 Pliki konfiguracyjne
 
 | Plik | Zawartość |
 |---|---|
 | `C:\Program Files\ResInvest ERP\config\server.config.json` | port (`8080`), adres nasłuchu (`0.0.0.0` = sieć, `127.0.0.1` = tylko lokalnie), sesje (30 min / 12 h), blokady, godzina kopii (2:00) i czas przechowywania (30 dni), ścieżki certyfikatu TLS |
-| `C:\ProgramData\ResInvestERP\server.env` | `APP_URL`, `DB_DRIVER=postgres`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL`, poczta (`SMTP_*` / `RESEND_*`, `EMAIL_FROM`), `BACKUP_COPY_TO`, `COMPANY_DOMAINS`, waga (`SCALE_*`), kamery (`CAMERA_*`) |
+| `C:\ProgramData\ResInvestERP\server.env` | `APP_URL`, `DB_DRIVER=postgres`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_SSL`, poczta (`SMTP_*` / `RESEND_*`, `EMAIL_FROM`), `BACKUP_COPY_TO`, `BACKUP_KEY`, `TLS_CERT`, `TLS_KEY`, `TRUSTED_PROXIES`, `COMPANY_DOMAINS`, waga (`SCALE_*`), kamery (`CAMERA_*`) |
 
-Pełna lista zmiennych z opisem: `.env.example`. Plik `server.env` należy chronić uprawnieniami NTFS
-(tylko administratorzy i konto, z którego działa serwer).
+Pełna lista zmiennych z opisem: `.env.example`. Instalator ogranicza dostęp do folderu danych (administratorzy i konto
+usługi). Zmiana ustawień: menu Start → konfiguracja serwera (`ResInvestERP-Ustawienia.cmd`), po zapisie serwer uruchamia
+się ponownie.
 
 #### 5.2.4 HTTPS
 
-Wariant A, wbudowany: w `server.config.json` ustaw `"tls": { "cert": "C:\\...\\erp.crt", "key": "C:\\...\\erp.key" }`
-(PEM, z łańcuchem pośrednim), ustaw `APP_URL=https://erp.resinvest.local:8080` i uruchom serwer ponownie.
-Ciasteczko sesji dostaje wtedy flagę `Secure`.
+**Wariant A, wbudowany (zalecany).** Menu Start → HTTPS (`ResInvestERP-HTTPS.cmd`, opcjonalnie z nazwą DNS serwera).
+Polecenie tworzy w `C:\ProgramData\ResInvestERP\tls` certyfikat urzędu firmy `urzad-ca.crt` (10 lat, ograniczony do nazw
+i adresów serwera) i certyfikat serwera (820 dni), zapisuje `TLS_CERT` / `TLS_KEY` w `server.env` i uruchamia serwer ponownie.
+`urzad-ca.crt` trzeba zainstalować na stanowiskach jako zaufany główny urząd certyfikacji (GPO). Ponowne polecenie odnawia
+certyfikat serwera bez zmian na stanowiskach. Program działa dalej na tym samym porcie, adres zmienia się na `https://`;
+wejście po `http://` jest przekierowywane.
 
-Wariant B, reverse proxy: IIS (ARR) lub nginx na 443 z certyfikatem firmowym, przekazanie do `http://127.0.0.1:8080`.
-W `server.config.json` ustaw `"host": "127.0.0.1"`. Proxy musi przekazywać nagłówki `Host` i `Origin` bez zmian
-(kontrola CSRF) i nie może buforować odpowiedzi `/api/events` (SSE).
+**Wariant B, własny certyfikat firmy.** W `server.env` wpisz `TLS_CERT` i `TLS_KEY` (pliki PEM, certyfikat z łańcuchem
+pośrednim) i uruchom serwer ponownie.
 
-#### 5.2.5 Uruchamianie serwera bez zalogowanego użytkownika (zalecane)
+**Wariant C, reverse proxy.** IIS (ARR) lub nginx na 443, przekazanie do `http://127.0.0.1:8080`, w `server.config.json`
+`"host": "127.0.0.1"`. W `server.env` **trzeba** ustawić `TRUSTED_PROXIES=127.0.0.1` (adres proxy), a proxy musi wysyłać
+`X-Forwarded-For` i `X-Forwarded-Proto` oraz zachować nagłówek `Host`. Bez tego serwer odrzuci zapisy (kontrola `Origin`)
+i policzy wszystkie logowania jako jeden adres. Proxy nie może buforować odpowiedzi `/api/events` (SSE).
 
-Instalator 1.0.0 uruchamia serwer skrótem przy logowaniu do Windows. Na serwerze bez stałej sesji użytkownika należy
-utworzyć zadanie Harmonogramu zadań uruchamiane przy starcie systemu (wbudowane w Windows, bez dodatkowego
-oprogramowania). Wiersz polecenia administratora:
+W każdym wariancie ustaw `APP_URL=https://…` (adres w wiadomościach e-mail). Ciasteczko sesji dostaje flagę `Secure`.
 
-```bat
-schtasks /create /tn "ResInvest ERP Serwer" /sc onstart /ru SYSTEM /rl HIGHEST /f ^
-  /tr "\"C:\Program Files\ResInvest ERP\runtime\node.exe\" --disable-warning=ExperimentalWarning \"C:\Program Files\ResInvest ERP\server\riw-server.mjs\" --data \"C:\ProgramData\ResInvestERP\""
-```
+#### 5.2.5 Usługi Windows (start razem z systemem)
 
-W ustawieniach zadania warto włączyć „Uruchom ponownie w razie niepowodzenia” (np. co 1 min, 3 razy) i wyłączyć
-„Zatrzymaj zadanie, jeśli działa dłużej niż”. Przy tym wariancie odznacz w instalatorze autostart przy logowaniu,
-żeby nie uruchamiać dwóch procesów.
+| Usługa | Co uruchamia | Konto |
+|---|---|---|
+| `ResInvestERP` | serwer programu (`riw-service.exe` → `node.exe`) | `NT SERVICE\ResInvestERP` (bez uprawnień administratora) |
+| `ResInvestERP-DB` | PostgreSQL 17 z instalatora | `NT SERVICE\ResInvestERP-DB` |
 
-Zamiast konta SYSTEM można użyć osobnego konta usługi z prawem zapisu do `C:\ProgramData\ResInvestERP`
-i do udziału kopii. Jest to bezpieczniejsze i wymagane, gdy kopie idą na udział sieciowy z uprawnieniami domenowymi.
+Usługi startują przy uruchomieniu Windows, bez logowania użytkownika. Po awarii serwer jest uruchamiany ponownie (po 5, 10,
+30, 60 s). Zatrzymanie usługi kończy serwer bez utraty zapisów. Obsługa: `services.msc` albo
+`sc stop ResInvestERP` / `sc start ResInvestERP`; dziennik: `C:\ProgramData\ResInvestERP\logs\usluga.log`.
 
-Wariant ten jest zgodny z budową programu (te same parametry, co skrypt `ResInvestERP-Serwer.cmd`). Przed
-uruchomieniem produkcyjnym trzeba go sprawdzić na serwerze docelowym (restart maszyny → program dostępny bez logowania).
+**Udział sieciowy na kopie.** Usługa nie widzi połączenia VPN ani dysków zalogowanego użytkownika. Do udziału łączy się
+kontem komputera (`DOMENA\SERWER$`), któremu trzeba nadać prawo zapisu, albo kontem domenowym ustawionym w `services.msc`
+(nadaj mu wtedy prawo zapisu do `C:\ProgramData\ResInvestERP`). Gdy udział jest niedostępny, kopia lokalna powstaje
+normalnie, a kopiowanie na udział jest ponawiane co 2 godziny i nie wstrzymuje pracy serwera.
+
+Po instalacji na serwerze docelowym sprawdź restart maszyny: program ma być dostępny z innego komputera bez logowania do
+Windows.
 
 #### 5.2.6 Linux (bez instalatora)
 
 ```bash
-# Node.js 22 LTS, PostgreSQL 16
+# Node.js 24 LTS, PostgreSQL 17
 sudo useradd -r -m -d /opt/resinvest-erp resinvest
 sudo -u resinvest git clone <repozytorium> /opt/resinvest-erp/app   # albo rozpakowanie paczki z wersją
 cd /opt/resinvest-erp/app/resinvest-erp && sudo -u resinvest npm ci --omit=dev && sudo -u resinvest npm run build
@@ -405,8 +433,9 @@ WantedBy=multi-user.target
 
 | Składnik | Wersja | Licencja | Dostarcza |
 |---|---|---|---|
-| Node.js (środowisko serwera) | 22 LTS (instalator: 22.22.2), minimum 22.13 | MIT | instalator programu |
-| PostgreSQL | 14+ (zalecany 16 / 17) | PostgreSQL License | dział IT (instalator EDB lub usługa zarządzana) |
+| Node.js (środowisko serwera) | 24 LTS (instalator: 24.24.0) | MIT | instalator programu |
+| PostgreSQL | 17 (instalator: 17.12); własny serwer firmy: 14+ | PostgreSQL License | instalator programu albo dział IT |
+| Microsoft Visual C++ Redistributable x64 | 14.x | licencja Microsoft | instalator programu (wymagane przez PostgreSQL) |
 | SQLite | wbudowany w Node.js (`node:sqlite`) | public domain | — |
 | System | Windows Server 2019+ x64 / Linux x64 | — | dział IT |
 | Przeglądarka na stanowiskach | Chrome / Edge / Firefox (aktualne) | — | stanowiska |
@@ -429,7 +458,7 @@ instalatora na Linuksie).
 
 | Tabela | Zawartość |
 |---|---|
-| `meta` | wersja programu, schemat, znacznik epoki numeracji |
+| `meta` | wersja programu, schemat, znacznik epoki numeracji, ustawienia 2FA kont |
 | `state` | nagłówek stanu: rewizja, wersja schematu, suma kontrolna SHA-256 |
 | `rows` | dane biznesowe wierszami (kolekcje: operacje, księga, kontrahenci, produkty, magazyny, flota, użytkownicy, audyt, plany, ważenia…) z sumą kontrolną każdego wiersza |
 | `journal` | dziennik każdej zmiany: kto, kiedy, polecenie, rewizje, łańcuch skrótów SHA-256 |
@@ -457,8 +486,8 @@ Pliki skanów leżą na dysku: `C:\ProgramData\ResInvestERP\skany\SKANY <MIESIĄ
 | Krok | Kto | Wynik |
 |---|---|---|
 | 1. Przygotowanie maszyny, DNS, kopii maszyny wirtualnej | IT | serwer zgodny z rozdz. 2 |
-| 2. Instalacja PostgreSQL, kopia `pg_dump` w harmonogramie | IT | baza gotowa |
-| 3. Instalacja programu (5.2.2), HTTPS (5.2.4), uruchamianie przy starcie (5.2.5) | IT + autor | program dostępny pod adresem firmowym |
+| 2. Udział na drugą kopię, decyzja o koncie usługi (5.2.5) i kluczu kopii | IT | kopia poza serwerem możliwa |
+| 3. Instalacja programu z PostgreSQL 17 (5.2.2), HTTPS (5.2.4), test restartu maszyny (5.2.5) | IT + autor | program dostępny pod adresem firmowym |
 | 4. Poczta, udział kopii (`BACKUP_COPY_TO`), zapora, VPN | IT | wysyłka testowa OK, kopia na udziale |
 | 5. Konfiguracja programu: magazyny, produkty, kontrahenci, flota, konta i role | administrator programu | dane podstawowe |
 | 6. Bilans otwarcia (stany początkowe magazynów) | kierownicy | stany zgodne z ewidencją |
@@ -474,8 +503,8 @@ kontrola `--check`, kwartalny test odtworzenia, aktualizacje systemu i PostgreSQ
 #### 5.4.3 Aktualizacja programu
 
 1. Ogłoś krótką przerwę (kilka minut). Użytkownicy zapisują pracę.
-2. Uruchom nowy instalator jako administrator. Zatrzymuje on serwer, robi kopię `przed-aktualizacja-<wersja>`,
-   podmienia pliki programu, a danych w `ProgramData` nie rusza.
+2. Uruchom nowy instalator jako administrator. Zatrzymuje on usługę, robi kopię `przed-aktualizacja-<wersja>`
+   (gdy kopia się nie uda, pyta, czy przerwać), podmienia pliki programu, a danych w `ProgramData` nie rusza.
 3. Serwer przy starcie sam dostosowuje strukturę danych (migracja schematu), a wpis trafia do dziennika.
 4. Kontrola: `ResInvestERP-Kontrola.cmd` oraz logowanie i podgląd ostatnich dokumentów.
 5. Instalator blokuje instalację starszej wersji na nowszą bazę. Wersja 1.0.0 rozpoznaje bazy z dawnej numeracji 3.x.
@@ -487,8 +516,8 @@ Wycofanie aktualizacji: instalacja poprzedniego instalatora i odtworzenie kopii 
 
 | Sytuacja | Postępowanie |
 |---|---|
-| Uszkodzenie danych / błąd użytkownika | zatrzymaj serwer → `node server\riw-server.mjs --data … --restore <plik kopii>` → `--check` → start |
-| Utrata serwera | nowa maszyna → PostgreSQL + instalator → odtworzenie najnowszej kopii z udziału → kopiowanie `skany` z `backups\skany` → `--check` |
+| Uszkodzenie danych / błąd użytkownika | menu Start → przywracanie kopii (`ResInvestERP-Przywroc.cmd`): zatrzymuje usługę, odtwarza kopię (także zaszyfrowaną), sprawdza dane i uruchamia serwer |
+| Utrata serwera | nowa maszyna → instalator (z PostgreSQL 17) → `BACKUP_KEY` do `server.env`, jeśli kopie były szyfrowane → odtworzenie najnowszej kopii z udziału → kopiowanie `skany` z `backups\skany` → `--check` |
 | Utrata PostgreSQL | odtworzenie `pg_dump` albo kopii programu (`.sqlite`) poleceniem `--restore` do nowej bazy |
 | Zapomniane hasło administratora | `ResInvestERP-ResetHasla.cmd` na serwerze (wymaga dostępu do konsoli serwera) |
 
@@ -501,13 +530,13 @@ PostgreSQL można to skrócić. Czas odtworzenia (RTO) to ok. 1–2 h przy przyg
 
 | # | Stan obecny | Rekomendacja |
 |---|---|---|
-| 1 | Serwer nie jest natywną usługą Windows; instalator uruchamia go przy logowaniu | zadanie harmonogramu przy starcie (5.2.5); natywna usługa Windows w kolejnej wersji |
-| 2 | Domyślnie HTTP na porcie 8080 | HTTPS z certyfikatem firmowym (5.2.4) i dostęp z zewnątrz tylko przez VPN |
-| 3 | Brak logowania SSO (Microsoft 365 / Google) i 2FA | do rozważenia w kolejnych wersjach; do tego czasu polityka haseł i VPN |
-| 4 | Program nie szyfruje danych na dysku | BitLocker / szyfrowanie woluminu, uprawnienia NTFS do `ProgramData\ResInvestERP` |
+| 1 | Instalator i usługi sprawdzono w środowisku Wine (Linux), a nie na docelowym Windows Server; PostgreSQL 17 wymagał tam zmienionej kopii testowej | test odbiorczy na maszynie docelowej przed wdrożeniem (`installer/test-windows`), w tym restart bez logowania |
+| 2 | Domyślnie HTTP na porcie 8080 | włączyć HTTPS jednym poleceniem lub certyfikatem firmowym (5.2.4) i dostęp z zewnątrz tylko przez VPN |
+| 3 | Brak logowania SSO (Microsoft 365 / Google); 2FA jest dostępne, ale nieobowiązkowe | wymagać 2FA od administratorów regulaminem; SSO w kolejnych wersjach |
+| 4 | Baza i kopie na dysku serwera nie są szyfrowane przez program (kopie na udziale mogą być) | BitLocker / szyfrowanie woluminu |
 | 5 | Jedna instancja serwera (brak klastra / wysokiej dostępności) | kopia maszyny wirtualnej, replikacja PostgreSQL; wydajność wystarcza dla ok. 40 jednoczesnych stanowisk |
 | 6 | Brak niezależnego testu penetracyjnego | test zewnętrzny przed udostępnieniem poza siecią firmy |
-| 7 | Node.js 22 LTS: wsparcie bezpieczeństwa do 04.2027 | przejście na Node.js 24 LTS w 2027 r. (nowy instalator) |
+| 7 | Usługa nie korzysta z VPN zalogowanego użytkownika, więc udział dostępny tylko przez taki VPN nie dostanie kopii | stałe połączenie VPN serwera albo konto usługi z dostępem do udziału (5.2.5) |
 | 8 | Program nie był jeszcze używany produkcyjnie | pilotaż na jednym magazynie (5.4.1, krok 7) |
 
 Kontakt w sprawach technicznych programu: Mateusz Roesner (autor programu).

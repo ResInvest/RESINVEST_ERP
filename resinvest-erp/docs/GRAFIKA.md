@@ -5,7 +5,7 @@ Zmiany wprowadza się w źródłach, a nie w zbudowanym pliku (ma ok. 7 MB i jes
 
 ## 1. Przygotowanie (raz)
 
-1. Zainstaluj **Node.js 22** (https://nodejs.org) i edytor kodu, np. **Visual Studio Code**.
+1. Zainstaluj **Node.js 24** (https://nodejs.org) i edytor kodu, np. **Visual Studio Code**.
 2. W folderze `resinvest-erp` uruchom w terminalu: `npm ci`
 
 ## 2. Praca nad wyglądem — podgląd na żywo

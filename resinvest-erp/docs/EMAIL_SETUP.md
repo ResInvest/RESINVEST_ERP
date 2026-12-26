@@ -110,7 +110,7 @@ Panel *Dziennik audytu → Wiadomości e-mail* pokazuje serwer SMTP, tryb szyfro
 
 Linki w wiadomościach budowane są **wyłącznie** z `APP_URL` (lub — gdy go brak — z adresu IP serwera ustalonego
 przez sam serwer). Nagłówek `Host` żądania nie jest używany (ochrona przed podmianą linku resetu hasła).
-Dla dostępu spoza sieci lokalnej ustaw HTTPS (`tls.cert` / `tls.key` w `config/server.config.json` lub reverse proxy)
+Dla dostępu spoza sieci lokalnej ustaw HTTPS (menu Start → HTTPS, `TLS_CERT` / `TLS_KEY` w `server.env` albo reverse proxy z `TRUSTED_PROXIES`)
 i `APP_URL=https://…`.
 
 ## 5. Test wysyłki

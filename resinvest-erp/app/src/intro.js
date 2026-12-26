@@ -266,7 +266,7 @@
         });
         const maxTimer = setTimeout(() => finish("timeout"), this.MAX_MS);
         renderBtn();
-        skipBtn.focus({ preventScroll: true });
+        if (window.self === window.top || (navigator.userActivation && navigator.userActivation.hasBeenActive)) skipBtn.focus({ preventScroll: true });
 
         on(video, "timeupdate", () => { if (video.duration) bar.style.width = (video.currentTime / video.duration * 100).toFixed(1) + "%"; });
         on(video, "playing", () => el.classList.add("is-playing"));

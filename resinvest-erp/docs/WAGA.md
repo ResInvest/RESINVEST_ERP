@@ -142,7 +142,7 @@ SCALE_DATA_BITS=8
 SCALE_STOP_BITS=1
 ```
 
-3. Uruchom **ResInvestERP-LacznikWagi.cmd** z folderu programu. Można go dodać do autostartu.
+3. Uruchom **ResInvestERP-LacznikWagi.cmd** z folderu programu. Można go dodać do autostartu. (Komputer przy wadze; na serwerze połączenie z wagą obsługuje usługa.)
 
 Jak działa łącznik:
 
