@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.5 — Powiadomienia i Poczta (ekrany)
+   ResInvest ERP — Powiadomienia i Poczta (ekrany)
    * Powiadomienia (każdy użytkownik): skrzynka w programie (filtry, przeczytane, przejście
      do operacji), ustawienia „co chcę otrzymywać” (tylko zdarzenia dozwolone przez
      administratora) i kanał e-mail; dla administratora — zgody użytkowników (macierz).

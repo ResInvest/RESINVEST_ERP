@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.5 — warstwa S: powiadomienia (silnik)
+   ResInvest ERP — warstwa S: powiadomienia (silnik)
 
    * Zdarzenia (EVENTS) wynikają z zatwierdzonych zmian: nowa operacja (PZ, WZ, PW, MM,
      operacje dodatkowe), przyjęcie MM, przekazanie do zatwierdzenia i decyzja, korekta,

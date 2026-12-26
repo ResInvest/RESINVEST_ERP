@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.2 — kartoteki (produkty, kontrahenci, magazyny),
+   ResInvest ERP — kartoteki (produkty, kontrahenci, magazyny),
    użytkownicy (zaproszenia, statusy, magazyny), role i uprawnienia,
    dziennik audytu, mój profil, administracja (kopie, konfiguracja dostępu,
    preferencje, narzędzia trybu lokalnego).
@@ -164,7 +164,7 @@
     html() {
       const S = Store.state;
       return `<div class="page-head"><div class="titles"><h2>${th("Magazyny")}</h2><p>${th("Magazyny firmy z przypisanymi kierownikami, magazynierami i flotą, stanem i zamkniętymi okresami. Ludzi przydziela się w module Użytkownicy, pojazdy i rębaki — w module Flota.")}</p></div>
-          <div class="actions">${addBtn("warehouses", N_("Nowy magazyn"))}</div></div>
+          <div class="actions"><a class="btn" href="#/stanypoczatkowe">${ic("layers", 15)} ${th("Stany początkowe")}</a>${addBtn("warehouses", N_("Nowy magazyn"))}</div></div>
         <div class="grid g2">${S.warehouses.map(w => {
           const m = Stock.byProduct(S, w.id), per = {};
           for (const [pid, q] of m) { const p = App.product(pid); if (Math.abs(q) > R.EPS) per[p.unit] = R.rq((per[p.unit] || 0) + q); }
@@ -367,6 +367,7 @@
         if (srv && (st === "INVITED" || u.emailUnverified)) b.push(`<button class="btn sm" type="button" data-uresend="${esc(u.id)}">${ic("up", 13)} ${th("Wyślij ponownie zaproszenie")}</button>`);
         if (srv && st === "ACTIVE") b.push(`<button class="btn sm icon" type="button" data-ulink="${esc(u.id)}" title="${esc(t("Reset hasła (link e-mail)"))}" aria-label="${esc(t("Reset hasła (link e-mail)"))}">${ic("key", 14)}</button>`);
         if (st !== "INVITED") b.push(`<button class="btn sm icon" type="button" data-upw="${esc(u.id)}" title="${esc(t("Ustaw hasło tymczasowe"))}" aria-label="${esc(t("Ustaw hasło tymczasowe"))}">${ic("lock", 14)}</button>`);
+        if (srv && !self && st === "ACTIVE") b.push(`<button class="btn sm icon hidden" type="button" data-u2fa="${esc(u.id)}" title="${esc(t("Wyłącz logowanie dwuetapowe (utrata telefonu)"))}" aria-label="${esc(t("Wyłącz logowanie dwuetapowe (utrata telefonu)"))}">${ic("phone", 14)}</button>`);
         b.push(`<button class="btn sm icon hidden" type="button" data-unlock="${esc(u.id)}" title="${esc(t("Odblokuj"))}" aria-label="${esc(t("Odblokuj"))}">${ic("check", 14)}</button>`);
         b.push(`<a class="btn sm icon" href="#/audyt?user=${esc(u.id)}" title="${esc(t("Zobacz historię"))}" aria-label="${esc(t("Zobacz historię"))}">${ic("clock", 14)}</a>`);
         if (!self && st === "INVITED") b.push(`<button class="btn sm icon danger" type="button" data-udel="${esc(u.id)}" title="${esc(t("Usuń konto"))}" aria-label="${esc(t("Usuń konto"))}">${ic("trash", 14)}</button>`);
@@ -401,6 +402,12 @@
       $$("[data-ulink]", page).forEach(b => b.onclick = () => Users.resetLink(b.dataset.ulink));
       $$("[data-upw]", page).forEach(b => b.onclick = () => Users.resetPassword(b.dataset.upw));
       $$("[data-unlock]", page).forEach(b => b.onclick = async () => { const r = await Store.backend.unlock(b.dataset.unlock); if (r && r.ok) { Toast.ok(t("Konto odblokowane")); App.render(); } else Toast.err(t("Nie odblokowano"), r && r.error); });
+      $$("[data-u2fa]", page).forEach(b => b.onclick = async () => {
+        const u = R.byId(Store.state.users, b.dataset.u2fa);
+        if (!(await Modal.confirm({ title: t("Wyłączyć logowanie dwuetapowe?"), text: t("{n} zaloguje się samym hasłem. Zrób to tylko po potwierdzeniu tożsamości tej osoby (np. telefonicznie).", { n: u.name }), ok: t("Wyłącz"), danger: true })).ok) return;
+        const r = await ServerBackend.resetTwoFactor(u.id);
+        if (r && r.ok) { Toast.ok(t("Logowanie dwuetapowe wyłączone"), u.login); App.render(); } else Toast.err(t("Nie zapisano"), r && r.error);
+      });
       if (params && params.id && this._opened !== params.id) { this._opened = params.id; Users.edit(params.id); }
       if (!params || !params.id) this._opened = null;
       const acc = await Users.accounts();
@@ -413,6 +420,8 @@
         cell.innerHTML = tag;
         if (last) last.textContent = a.lastLogin ? Dates.ts(a.lastLogin) : "—";
         const ub = $(`[data-unlock="${u.id}"]`, page); if (ub) ub.classList.toggle("hidden", !locked);
+        const tb = $(`[data-u2fa="${u.id}"]`, page); if (tb) tb.classList.toggle("hidden", !a.twoFactor);
+        if (a.twoFactor && !tag) cell.innerHTML = `<small class="dim">${th("dwuetapowe")}</small>`;
       }
     }
   };
@@ -532,6 +541,64 @@
   /* ================================================================== */
   /* Mój profil                                                           */
   /* ================================================================== */
+  /** Logowanie dwuetapowe własnego konta (tylko serwer): hasło → kod QR → kod z telefonu → kody zapasowe. */
+  const TwoFactor = {
+    async card(page) {
+      const s = await ServerBackend.twoFactor(), st = $("#pf-2fa-state", page), act = $("#pf-2fa-act", page);
+      if (!st || !act) return;                                   // widok zmieniony w trakcie pobierania
+      if (!s || !s.ok) { act.textContent = (s && s.error) || t("Brak danych"); return; }
+      st.innerHTML = s.on ? `<span class="badge ok">${th("włączone")}</span>` : `<span class="badge warn">${th("wyłączone")}</span>`;
+      act.innerHTML = s.on ? `<button class="btn danger" type="button" id="pf-2fa-off">${th("Wyłącz")}</button><span class="dim">${esc(t("Pozostałe kody zapasowe: {n}", { n: s.recoveryLeft }))}</span>`
+        : `<button class="btn primary" type="button" id="pf-2fa-on">${ic("shield", 15)} ${th("Włącz logowanie dwuetapowe")}</button>`;
+      if (s.on) $("#pf-2fa-off", page).onclick = () => this.disable(); else $("#pf-2fa-on", page).onclick = () => this.enable();
+    },
+    /** Okno z polami i jednym działaniem; `run` zwraca komunikat błędu albo pusty tekst. */
+    dialog(title, body, yes, run) {
+      const m = Modal.open({ title, id: "tfa-dialog", body: `<form class="stack" id="tfa-form" novalidate>${body}<div class="msg hidden" id="tfa-msg" role="alert"></div></form>`,
+        footer: `<button class="btn ghost" type="button" data-no>${th("Anuluj")}</button><button class="btn primary" type="submit" form="tfa-form" data-yes>${esc(yes)}</button>` });
+      bindEyes(m.el);
+      $("[data-no]", m.el).onclick = () => m.close();
+      $("#tfa-form", m.el).onsubmit = async e => {
+        e.preventDefault();
+        const b = $("[data-yes]", m.el), msg = $("#tfa-msg", m.el); b.disabled = true;
+        const error = await run(m); b.disabled = false;
+        msg.textContent = error || ""; msg.classList.toggle("hidden", !error);
+      };
+      const f = $("input", m.el); if (f) f.focus();
+      return m;
+    },
+    codeField: () => `<div class="field"><label for="tfa-code">${th("Kod z aplikacji uwierzytelniającej")}</label><input class="ctrl mono" id="tfa-code" inputmode="numeric" autocomplete="one-time-code" maxlength="12" spellcheck="false"></div>`,
+    enable() {
+      this.dialog(t("Logowanie dwuetapowe"), pwField("tfa-pw", t("Obecne hasło"), "current-password"), t("Dalej"), async m => {
+        const r = await ServerBackend.twoFactorStep("start", { password: $("#tfa-pw", m.el).value.trim() });
+        if (!r || !r.ok) return (r && r.error) || t("Nie zapisano");
+        m.close(); this.scan(r); return "";
+      });
+    },
+    scan(k) {
+      this.dialog(t("Logowanie dwuetapowe"), `<p>${th("1. Zeskanuj kod w aplikacji uwierzytelniającej na telefonie.")}</p><div id="tfa-qr" class="tfa-qr">${root.RIWQr.svg(k.uri, 208, t("Kod QR"))}</div>
+          <p class="help">${th("Nie możesz zeskanować? Wpisz w aplikacji klucz:")} <b class="mono" id="tfa-secret">${esc(k.secret.replace(/(.{4})(?=.)/g, "$1 "))}</b></p>
+          <p>${th("2. Wpisz kod, który pokazuje aplikacja.")}</p>${this.codeField()}`, t("Włącz"), async m => {
+        const r = await ServerBackend.twoFactorStep("enable", { code: $("#tfa-code", m.el).value });
+        if (!r || !r.ok) return (r && r.error) || t("Nie zapisano");
+        m.close(); this.codes(r.recovery); return "";
+      });
+    },
+    codes(list) {
+      const m = Modal.open({ title: t("Kody zapasowe"), id: "tfa-codes", body: `<div class="stack"><p>${th("Zapisz te kody w bezpiecznym miejscu (nie w telefonie). Każdy działa jeden raz i pozwala się zalogować, gdy nie masz telefonu. Program nie pokaże ich ponownie.")}</p><pre class="tfa-codes mono">${esc(list.join("\n"))}</pre></div>`,
+        footer: `<button class="btn" type="button" data-dl>${ic("dl", 14)} ${th("Pobierz")}</button><button class="btn primary" type="button" data-yes>${th("Mam zapisane")}</button>` });
+      $("[data-dl]", m.el).onclick = () => download("ResInvest_ERP_kody_zapasowe.txt", `ResInvest ERP — ${App.user().login}\r\n${list.join("\r\n")}\r\n`, "text/plain");
+      $("[data-yes]", m.el).onclick = () => { m.close(); Toast.ok(t("Logowanie dwuetapowe włączone")); App.render(); };
+    },
+    disable() {
+      this.dialog(t("Wyłączyć logowanie dwuetapowe?"), pwField("tfa-pw", t("Obecne hasło"), "current-password") + this.codeField(), t("Wyłącz"), async m => {
+        const r = await ServerBackend.twoFactorStep("disable", { password: $("#tfa-pw", m.el).value.trim(), code: $("#tfa-code", m.el).value });
+        if (!r || !r.ok) return (r && r.error) || t("Nie zapisano");
+        m.close(); Toast.ok(t("Logowanie dwuetapowe wyłączone")); App.render(); return "";
+      });
+    }
+  };
+
   Views.profil = {
     html() {
       const u = App.user(), S = Store.state;
@@ -548,11 +615,15 @@
               <div class="set-row"><div class="sl"><b>${th("Samouczek pod polami formularza")}</b><small>${th("Podpowiedzi „Co / Po co” w Nowej operacji")}</small></div><label class="inline-opt"><input type="checkbox" id="pf-tut" ${lsGet("riw.tutorial", "1") !== "0" ? "checked" : ""}> ${th("włączony")}</label></div>
             </div></div></div>
         </div>
+        ${Store.mode === "server" ? `<div class="card mt4" id="pf-2fa"><div class="card-h"><h3>${th("Logowanie dwuetapowe")}</h3><span class="spacer"></span><span id="pf-2fa-state"></span></div><div class="card-b">
+          <p class="muted">${th("Oprócz hasła program poprosi o kod z aplikacji w telefonie (Microsoft Authenticator, Google Authenticator lub inna). Samo poznanie hasła nie wystarczy, żeby się zalogować.")}</p>
+          <div class="row wrap mt3" id="pf-2fa-act"></div></div></div>` : ""}
         <div class="card mt4"><div class="card-h"><h3>${th("Moja ostatnia aktywność")}</h3></div><div class="card-b"><ul class="timeline">${mine.map(a => `<li>${UI.auditLine(a)}</li>`).join("") || `<li class="dim">${th("Brak wpisów.")}</li>`}</ul></div></div>`;
     },
     bind(page) {
       $("#pf-pw", page).onclick = () => Auth.changePasswordDialog();
       $("#pf-logout", page).onclick = () => App.logout();
+      if ($("#pf-2fa", page)) TwoFactor.card(page);
       $("#pf-tut", page).onchange = e => { lsSet("riw.tutorial", e.target.checked ? "1" : "0"); document.body.classList.toggle("no-tutorial", !e.target.checked); };
     }
   };
@@ -687,7 +758,9 @@
           ${srv ? `<div class="card"><div class="card-h"><h3>${th("Kopie serwera (SQLite)")}</h3><span class="spacer"></span><button class="btn sm" type="button" id="srv-bk" ${App.can("data.backup") ? "" : "disabled"}>${ic("db", 13)} ${th("Utwórz kopię teraz")}</button></div><div id="srv-bk-list"><div class="empty">…</div></div></div>` : ""}
           ${App.can("users.manage") ? `<div class="card" id="clean-card"><div class="card-h"><h3>${th("Start pracy na czysto")}</h3></div><div class="card-b stack">
             <p class="muted">${th("Usuwa operacje, dokumenty, księgę, wersje robocze i okresy inwentaryzacji — zostają magazyny, produkty, kontrahenci, flota i konta użytkowników. Użyj przed rozpoczęciem pracy na prawdziwych danych (po szkoleniu na danych przykładowych). Przed wyczyszczeniem pobierz kopię.")}</p>
-            <div><button class="btn danger" type="button" id="dm-clean">${ic("trash", 15)} ${th("Wyczyść operacje i rozpocznij pracę")}</button></div></div></div>` : ""}
+            <div><button class="btn danger" type="button" id="dm-clean">${ic("trash", 15)} ${th("Wyczyść operacje i rozpocznij pracę")}</button></div>
+            <p class="help">${th("Po przeniesieniu danych wpisz stany magazynów RiC Zabrze, RiC Brąszewice i RiC Rokitki w edytorze stanów początkowych.")}</p>
+            <div><a class="btn" href="#/stanypoczatkowe" id="dm-opening">${ic("layers", 15)} ${th("Stany początkowe magazynów")}</a></div></div></div>` : ""}
           <div class="card"><div class="card-h"><h3>${th("Preferencje programu")}</h3></div><div class="card-b stack">
             <label class="inline-opt"><input type="checkbox" id="pf-intro" ${intro && intro.enabled() ? "checked" : ""}> ${th("Intro przy uruchomieniu")}</label>
             <label class="inline-opt"><input type="checkbox" id="pf-music" ${intro && intro.musicOn() ? "checked" : ""}> ${th("Muzyka w intro (domyślnie włączona)")}</label>

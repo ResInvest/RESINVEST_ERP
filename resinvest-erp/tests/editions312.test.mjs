@@ -124,6 +124,9 @@ test("wariant Firma: folder firmy i druga kopia bazy (BACKUP_COPY_TO); niedostę
     assert.equal(lg.status, 200, "serwer działa mimo niedostępnego folderu kopii");
     const b = await c.post("/api/backups", {});
     assert.equal(b.status, 200, JSON.stringify(b.json));
+    // kopia na udział powstaje w osobnym procesie (niedostępny udział nie wstrzymuje serwera) — czekamy na plik i wpis w dzienniku
+    const logText = () => readdirSync(join(DATA, "logs")).map(f => readFileSync(join(DATA, "logs", f), "utf8")).join("\n");
+    for (let i = 0; i < 100 && !(existsSync(join(share, b.json.name)) && /NIEUDANA/.test(logText())); i++) await new Promise(ok => setTimeout(ok, 100));
     assert.ok(existsSync(join(share, b.json.name)), "kopia w folderze firmy");
     assert.ok(readdirSync(join(DATA, "backups")).includes(b.json.name), "kopia lokalna");
   }, { BACKUP_COPY_TO: `${join(dead, "kopie")};${share}` });

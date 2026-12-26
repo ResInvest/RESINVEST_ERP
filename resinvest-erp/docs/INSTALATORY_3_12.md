@@ -23,7 +23,7 @@ We wszystkich wariantach `EMAIL_TRANSPORT=smtp`.
 ## Instalacja
 
 1. Uruchom wybrany instalator jako administrator → **Pełna instalacja (program i serwer)**.
-   Opcjonalnie zaznacz autostart serwera przy logowaniu do Windows i regułę zapory dla portu 8080 (dostęp z sieci lokalnej).
+   Serwer działa jako usługa i startuje razem z Windows (od 1.0.0, zaznaczone domyślnie). Opcjonalnie zaznacz regułę zapory dla portu 8080 (dostęp z sieci lokalnej).
 2. **Od 3.13:** w programie **Poczta → Konfiguracja poczty**:
    - wybierz dostawcę (Microsoft 365 / Gmail / inny serwer);
    - wpisz login, hasło i adres programu w linkach (np. `http://192.168.1.20:8080`);

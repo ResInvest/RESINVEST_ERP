@@ -1,5 +1,5 @@
 /* =========================================================================
-   ResInvest ERP 3.5 — warstwa S: planer zakupów (silnik)
+   ResInvest ERP — warstwa S: planer zakupów (silnik)
 
    Ręcznie wpisuje się tylko PLAN DNIA [MP] (magazyn × dzień). Wszystko inne planer
    czyta z zatwierdzonych operacji — wartości AUTO są tylko do odczytu, a błąd poprawia

@@ -1,6 +1,7 @@
 /* =========================================================================
    ResInvest ERP Serwer — rdzeń: baza SQLite, silnik, komendy, konta, kopie.
-   Bez zależności zewnętrznych (Node ≥ 22.13: node:sqlite, node:crypto).
+   Silnik bazy: SQLite — plik lokalny (node:sqlite), jak dotychczas — albo PostgreSQL — tryb firmowy,
+   centralna baza (sterownik `pg`); wybór: DB_DRIVER w server.env, warstwa: server/db/*. Logika poniżej jest wspólna.
 
    Trwałość (od 3.10 — zapis przyrostowy):
    * tabela `state`   — „rdzeń” stanu (kartoteki, konfiguracja, numeracja; JSON) + suma SHA-256,
@@ -23,13 +24,18 @@
    Powiadomienia (3.5): kolejka `outbox` ze statusem QUEUED → SENT / FAILED (ponowienia po 1 min,
    5 min, 15 min, 1 h, 6 h) → DEAD; treść usuwana po wysłaniu.
    ========================================================================= */
+import { openDatabase, databaseConfig } from "./db/index.mjs";
+import { exportPgToSqlite } from "./db/transfer.mjs";
+import { copyBackupTo, mirrorScans } from "./share-copy.mjs";
+import { newSecret, verifyCode, newRecoveryCodes, recoveryHash } from "./totp.mjs";
 import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, existsSync, appendFileSync, copyFileSync, writeFileSync, renameSync } from "node:fs";
+import { mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, existsSync, appendFileSync, writeFileSync, renameSync } from "node:fs";
 import { mkdir as mkdirA, writeFile as writeFileA, rename as renameA, copyFile as copyFileA, unlink as unlinkA } from "node:fs/promises";
 import { dirname, join, resolve, basename, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { spawn } from "node:child_process";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const require = createRequire(import.meta.url);
@@ -44,6 +50,8 @@ export function loadEngine() {
   const R = require(src("engine.js"));
   const Service = require(src("service.js"));
   require(src("seed.js"));
+  require(src("seed-rich.js"));
+  require(src("ceereport.js"));
   const AuthLib = require(src("auth.js"));
   return { I18N, R, Service, AuthLib };
 }
@@ -57,7 +65,7 @@ const nowIso = () => new Date().toISOString();
 
 /* ---------------- zapis przyrostowy: kolekcje wierszy ---------------- */
 /** Kolekcje stanu przechowywane wiersz po wierszu (rosną z historią). Pozostałe pola = „rdzeń”. */
-export const ROWS = ["operations", "ledger", "audit", "notices", "plans", "drafts", "inventory"];
+export const ROWS = ["operations", "ledger", "audit", "notices", "plans", "drafts", "inventory", "yard", "trains", "loadPlans", "orders", "weighings", "eudrLots", "eudrDocs", "eudrDds", "eudrSuppliers", "eudrAudits", "eudrTraining", "eudrTests"];
 const ROWSET = new Set(ROWS);
 /** Błąd zapisu do zamrożonego rekordu (komenda zmienia istniejący rekord bez kopii). */
 export const FROZEN_WRITE = /read[- ]only|not extensible|Cannot (?:assign|add|delete|define|redefine)|frozen/i;
@@ -97,7 +105,7 @@ export function loadEnv(dataDir) {
   const files = [join(ROOT, ".env"), join(ROOT, "config", "edition.env"), join(ROOT, "config", "server.env"), dataDir ? join(dataDir, "server.env") : null].filter(Boolean);
   const env = {}, used = [];
   for (const f of files) if (existsSync(f)) { Object.assign(env, parseEnv(readFileSync(f, "utf8"))); used.push(f); }
-  for (const [k, v] of Object.entries(process.env)) if (/^(RESEND_|AGENTMAIL_|EMAIL_|SMTP_|APP_URL|SUPABASE_|COMPANY_DOMAINS$|BACKUP_COPY_TO$)/.test(k)) env[k] = v;
+  for (const [k, v] of Object.entries(process.env)) if (/^(RESEND_|AGENTMAIL_|EMAIL_|SMTP_|APP_URL|SUPABASE_|COMPANY_DOMAINS$|BACKUP_COPY_TO$|DB_|DATABASE_URL$|EUDR_|SCALE_|CAMERA_|ANPR_TOKEN$|TRUSTED_PROXIES$|TLS_CERT$|TLS_KEY$|BACKUP_KEY$|ALLOW_REMOTE_SETUP$)/.test(k)) env[k] = v;
   return { env, files: used };
 }
 
@@ -173,32 +181,15 @@ export class Store {
     if (cfg.scansDir) { try { mkdirSync(cfg.scansDir, { recursive: true }); } catch (e) { (log || (() => {}))("WARN", "Folder skanów: " + e.message); } }
     mkdirSync(cfg.backupDir, { recursive: true });
     this.file = join(cfg.dataDir, "resinvest.sqlite");
-    this.db = new DatabaseSync(this.file);
+    // silnik bazy — cfg.database (testy, narzędzia) albo DB_DRIVER z server.env; domyślnie SQLite jak dotychczas
+    this.dbCfg = cfg.database || databaseConfig(loadEnv(cfg.dataDir).env);
+    this.db = openDatabase(this.dbCfg, { file: this.file, log: this.log });
+    this.pg = this.db.dialect === "postgres";
     this.updateBackup = this.preUpdateBackup();
-    this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;
-      CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1), rev INTEGER NOT NULL, schema INTEGER NOT NULL, json TEXT NOT NULL, sha256 TEXT NOT NULL, updated_at TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS rows(coll TEXT NOT NULL, id TEXT NOT NULL, ord REAL NOT NULL, json TEXT NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(coll, id)) WITHOUT ROWID;
-      CREATE INDEX IF NOT EXISTS rows_ord ON rows(coll, ord);
-      CREATE TABLE IF NOT EXISTS journal(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, user_id TEXT, user_login TEXT, cmd TEXT NOT NULL, args TEXT NOT NULL, rev_before INTEGER, rev_after INTEGER, state_sha TEXT, prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
-      CREATE TRIGGER IF NOT EXISTS journal_no_update BEFORE UPDATE ON journal BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
-      CREATE TRIGGER IF NOT EXISTS journal_no_delete BEFORE DELETE ON journal BEGIN SELECT RAISE(ABORT, 'journal is append-only'); END;
-      CREATE TABLE IF NOT EXISTS accounts(user_id TEXT PRIMARY KEY, algo TEXT NOT NULL, salt TEXT NOT NULL, hash TEXT NOT NULL, params TEXT, must_change INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0, locked_until TEXT, changed_at TEXT, last_login TEXT);
-      CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, created_at TEXT NOT NULL, last_seen TEXT NOT NULL, expires_at TEXT NOT NULL, ip TEXT, ua TEXT);
-      CREATE TABLE IF NOT EXISTS login_log(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, login TEXT, user_id TEXT, ok INTEGER NOT NULL, reason TEXT, ip TEXT);
-      CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
-      CREATE TABLE IF NOT EXISTS tokens(token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, email TEXT, created_at TEXT NOT NULL, expires_at TEXT NOT NULL, used_at TEXT, created_by TEXT);
-      CREATE INDEX IF NOT EXISTS tokens_user ON tokens(user_id, kind);
-      CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY AUTOINCREMENT, ts TEXT NOT NULL, template TEXT NOT NULL, to_addr TEXT NOT NULL, user_id TEXT, status TEXT NOT NULL, error TEXT, provider_id TEXT, transport TEXT);`);
-    // kolejka wysyłki (3.5): kolumny dodawane do istniejącej tabeli — dane bez zmian
-    const cols = new Set(this.db.prepare("PRAGMA table_info(outbox)").all().map(c => c.name));
-    for (const [c, def] of [["kind", "TEXT NOT NULL DEFAULT 'auth'"], ["subject", "TEXT"], ["body", "TEXT"], ["attempts", "INTEGER NOT NULL DEFAULT 0"], ["next_at", "TEXT"], ["notice_id", "TEXT"], ["sent_at", "TEXT"], ["updated_at", "TEXT"]])
-      if (!cols.has(c)) this.db.exec(`ALTER TABLE outbox ADD COLUMN ${c} ${def}`);
-    this.db.exec("CREATE INDEX IF NOT EXISTS outbox_due ON outbox(status, next_at)");
-    // wysyłka przerwana zatrzymaniem serwera wraca do kolejki
-    this.db.prepare("UPDATE outbox SET status = 'QUEUED' WHERE status = 'SENDING'").run();
+    this.db.ensureSchema();
     this.db.prepare("INSERT OR IGNORE INTO meta(key, value) VALUES ('created_at', ?)").run(nowIso());
     this.db.prepare("INSERT INTO meta(key, value) VALUES ('app_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(R.VERSION);
+    this.db.prepare("INSERT INTO meta(key, value) VALUES ('version_epoch', '2') ON CONFLICT(key) DO UPDATE SET value = excluded.value").run();
     this.state = null; this.integrity = { ok: true, notes: [] };
     this.load();
   }
@@ -207,11 +198,14 @@ export class Store {
    * zapisuje pełną kopię bazy „resinvest-…-przed-aktualizacja-<stara wersja>.sqlite”. Bez kopii serwer nie startuje.
    */
   preUpdateBackup() {
-    const has = n => !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(n);
+    const has = n => this.db.hasTable(n);
     if (!has("state") || !this.db.prepare("SELECT 1 FROM state WHERE id = 1").get()) return null;   // nowa, pusta baza
     const prev = has("meta") ? ((this.db.prepare("SELECT value FROM meta WHERE key = 'app_version'").get() || {}).value || "") : "";
     if (prev === R.VERSION) return null;
-    const cmp = (a, b) => { const x = String(a).split(".").map(Number), y = String(b).split(".").map(Number); for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
+    // numeracja od 1.0.0 („epoka 2”): baza bez znacznika epoki pochodzi z dawnej linii 3.x — jest starsza od każdej wersji 1.x
+    const epoch = has("meta") ? ((this.db.prepare("SELECT value FROM meta WHERE key = 'version_epoch'").get() || {}).value || "") : "";
+    const norm = v => (!epoch && Number(String(v).split(".")[0]) >= 2) ? [0].concat(String(v).split(".").map(Number)) : String(v).split(".").map(Number);
+    const cmp = (a, b) => { const x = norm(a), y = String(b).split(".").map(Number); for (let i = 0; i < 4; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0); return 0; };
     if (prev && cmp(prev, R.VERSION) > 0) this.log("WARN", `Baza była używana przez nowszą wersję ${prev} (uruchomiona: ${R.VERSION}). Zalecany powrót do wersji ${prev}.`);
     const r = this.backup(`przed-aktualizacja-${(prev || "starsza").replace(/[^\w]/g, "_")}`);
     this.log("INFO", `Aktualizacja ${prev || "(wersja sprzed 3.9.1)"} → ${R.VERSION}: kopia bazy przed zmianami: ${r.name}`);
@@ -226,6 +220,8 @@ export class Store {
     for (const k of ROWS) w[k] = Array.isArray(this.state[k]) ? this.state[k].slice() : [];
     return w;
   }
+  /** Wysyłka przerwana zatrzymaniem serwera wraca do kolejki. Tylko serwer (nie --check / --backup-now obok pracującego serwera). */
+  requeueInterrupted() { this.db.prepare("UPDATE outbox SET status = 'QUEUED' WHERE status = 'SENDING'").run(); }
   /** Pełna, zmienialna kopia stanu (ścieżka zapasowa dla komend zmieniających istniejące rekordy w miejscu). */
   fullCopy() { return R.clone(this.state); }
   today() { return R.Dates.isISO(this.cfg.todayOverride) ? this.cfg.todayOverride : R.Dates.localToday(); }
@@ -235,7 +231,7 @@ export class Store {
   }
   load() {
     const row = this.db.prepare("SELECT rev, json, sha256 FROM state WHERE id = 1").get();
-    this.idx = {}; this.ord = {}; this.deltas = []; this.deltaBase = 0; this.stateSha = "";
+    this.idx = {}; this.ord = {}; this.deltas = []; this.deltaBase = 0; this.stateSha = ""; this.ordStrict = {};
     for (const k of ROWS) { this.idx[k] = new Map(); this.ord[k] = new Map(); }
     if (!row) { this.state = null; this.coreJson = null; return; }
     if (sha256(row.json) !== row.sha256) { this.integrity.ok = false; this.integrity.notes.push("state checksum mismatch"); this.log("ERROR", "Suma kontrolna stanu nie zgadza się — sprawdź bazę / przywróć kopię."); }
@@ -265,6 +261,9 @@ export class Store {
     this.state = m.state;
     for (const k of ROWS) { this.state[k] = this.state[k] || []; for (const el of this.state[k]) { this.idx[k].set(el.id, el); deepFreeze(el); } }
     this.coreJson = coreJsonOf(this.state); this.deltaBase = this.state.rev;
+    // kolejność `ord` ściśle rosnąca wzdłuż tablicy (warunek szybkiej ścieżki zapisu); saveState utrzymuje ją dalej
+    this.ordStrict = {};
+    for (const k of ROWS) { let last = -Infinity, ok = true; for (const el of this.state[k]) { const o = this.ord[k].get(el.id); if (!(o > last)) { ok = false; break; } last = o; } this.ordStrict[k] = ok; }
   }
   /** Łańcuch skrótów dziennika — każdy wpis zawiera skrót poprzedniego. */
   verifyJournal() {
@@ -291,6 +290,38 @@ export class Store {
       const arr = Array.isArray(next[k]) ? next[k] : (next[k] = []);
       if (!full && prev[k] === arr) continue;
       const old = this.idx[k], ordOld = this.ord[k];
+      // szybka ścieżka: poprzednia tablica bez zmian pozycji (te same rekordy albo podmienione rekordy o tym samym id)
+      // + rekordy dopisane na końcu — wynik identyczny jak pętla pełna, koszt O(liczba zmian) zamiast O(historia) Map/Set
+      const pa = full ? null : prev[k];
+      if (!full && this.ordStrict && this.ordStrict[k] && Array.isArray(pa) && arr.length >= pa.length && old.size === pa.length) {
+        const up = []; let ok = true;
+        for (let i = 0; i < pa.length; i++) { const el = arr[i]; if (el === pa[i]) continue; if (!el || el.id == null || el.id !== pa[i].id) { ok = false; break; } up.push(i); }
+        if (ok) {
+          const ords = new Array(arr.length); let last = -Infinity;
+          for (const i of up) ords[i] = ordOld.get(arr[i].id);
+          if (pa.length) last = ordOld.get(pa[pa.length - 1].id);
+          const fresh = new Set();
+          for (let i = pa.length; i < arr.length; i++) {
+            const el = arr[i];
+            if (!el || el.id == null) throw new Error(`Rekord bez identyfikatora w kolekcji ${k}`);
+            if (old.has(el.id) || fresh.has(el.id)) throw new Error(`Powtórzony identyfikator ${el.id} w kolekcji ${k}`);
+            fresh.add(el.id); up.push(i);
+          }
+          let renumber = false;
+          for (let i = pa.length; i < arr.length; i++) {
+            const v = last === -Infinity ? 0 : Math.floor(last) + 1;
+            if (!(v > last)) { renumber = true; break; }
+            ords[i] = v; last = v;
+          }
+          if (!renumber) {
+            const upRows = up.map(i => { const json = JSON.stringify(arr[i]); return { i, id: String(arr[i].id), json, sha: sha256(json) }; });
+            for (const r of upRows) digest.push(r.sha);
+            plan.push({ k, arr, upRows, del: [], ords, renumber: false, from: pa.length });
+            delta.up[k] = upRows.map(r => r.id); delta.del[k] = [];
+            continue;
+          }
+        }
+      }
       const seen = new Set(), up = [];
       for (let i = 0; i < arr.length; i++) {
         const el = arr[i];
@@ -326,10 +357,20 @@ export class Store {
       }
     }
     const sh = sha256([this.stateSha || "", ...digest].join("|"));
-    this.tx(() => {
+    const prevHash = this.journalHead || "0".repeat(64);
+    const rb = revBefore == null ? null : revBefore;
+    const hash = sha256([prevHash, ts, (user && user.id) || "", cmd, argsTxt, rb, next.rev, sh].join("|"));
+    const write = () => this.tx(() => {
       const upsert = this.db.prepare("INSERT INTO rows(coll, id, ord, json, sha) VALUES (?, ?, ?, ?, ?) ON CONFLICT(coll, id) DO UPDATE SET ord = excluded.ord, json = excluded.json, sha = excluded.sha");
       const delStmt = this.db.prepare("DELETE FROM rows WHERE coll = ? AND id = ?");
       const ordStmt = this.db.prepare("UPDATE rows SET ord = ? WHERE coll = ? AND id = ?");
+      // PostgreSQL: wiersz stanu zablokowany na czas transakcji; zapis tylko, gdy baza jest w rewizji znanej temu serwerowi
+      // (inny proces zmienił dane → nic nie zapisujemy; ochrona przed nadpisaniem cudzych zmian)
+      if (this.pg && !full) {
+        const cur = this.db.prepare("SELECT rev FROM state WHERE id = 1 FOR UPDATE").get();
+        if (!cur || cur.rev !== prev.rev) { this.needsReload = true; throw new Error(`stan w bazie (rewizja ${cur ? cur.rev : "brak"}) różni się od stanu serwera (rewizja ${prev.rev}) — dane zmienił inny proces; serwer wczyta stan z bazy przy następnej operacji`); }
+      }
+      if (this.pg) this.db.deferWrites();       // zapisy tej transakcji wysyłane jedną paczką razem z COMMIT
       if (full) this.db.exec("DELETE FROM rows");
       for (const p of plan) {
         const upSet = new Set(p.upRows.map(r => r.i));
@@ -341,21 +382,33 @@ export class Store {
         .run(next.rev, next.schema, coreJson, coreSha, ts);
       const meta = this.db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value");
       meta.run("storage", "rows-1"); meta.run("state_sha", sh);
-      const prevHash = this.journalHead || "0".repeat(64);
-      const rb = revBefore == null ? null : revBefore;
-      const hash = sha256([prevHash, ts, (user && user.id) || "", cmd, argsTxt, rb, next.rev, sh].join("|"));
       this.db.prepare("INSERT INTO journal(ts, user_id, user_login, cmd, args, rev_before, rev_after, state_sha, prev_hash, hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
         .run(ts, (user && user.id) || null, (user && user.login) || null, cmd, argsTxt, rb, next.rev, sh, prevHash, hash);
       this.pendingHead = hash;
     });
+    try { write(); }
+    catch (e) {
+      // PostgreSQL: połączenie zerwane w trakcie zapisu — wynik zatwierdzenia nieznany. Wpis dziennika o tym skrócie
+      // istnieje tylko wtedy, gdy cała transakcja została zatwierdzona; inaczej baza wycofała wszystko (nic nie zapisano).
+      // Gdy bazy nie da się teraz zapytać, wynik pozostaje nieznany: serwer nie zgaduje — przed następną operacją
+      // wczyta stan z bazy (heal), a użytkownik dostaje informację, że zapis trzeba sprawdzić.
+      if (!(this.pg && e && e.connectionLost) || e.notSent) throw e;      // notSent: polecenie nie dotarło do bazy — na pewno nic nie zapisano
+      let found = null;
+      try { if (this.db.recover()) found = !!this.db.prepare("SELECT 1 AS x FROM journal WHERE hash = ?").get(hash); } catch (x) { if (x && x.fatal) throw x; }
+      if (found === null) { this.needsReload = true; e.uncertain = true; throw e; }
+      if (!found) throw e;
+      this.pendingHead = hash;
+      this.log("WARN", `Zapis ${cmd} (rewizja ${next.rev}) potwierdzony w dzienniku po zerwaniu połączenia z bazą`);
+    }
     // dopiero po udanej transakcji: indeksy, kolejność, zamrożenie nowych rekordów, stan w pamięci
     for (const p of plan) {
       const idx = full ? new Map() : this.idx[p.k], ord = this.ord[p.k];
       if (full || p.renumber) ord.clear();
       for (const id of p.del) { idx.delete(id); ord.delete(id); }
       for (const r of p.upRows) { const el = p.arr[r.i]; idx.set(el.id, el); deepFreeze(el); }
-      for (let i = 0; i < p.arr.length; i++) ord.set(String(p.arr[i].id), p.ords[i]);
+      for (let i = p.from || 0; i < p.arr.length; i++) ord.set(String(p.arr[i].id), p.ords[i]);
       this.idx[p.k] = idx;
+      if (this.ordStrict) this.ordStrict[p.k] = true;
     }
     this.journalHead = this.pendingHead; this.journalCount = (this.journalCount || 0) + 1;
     this.state = next; this.coreJson = coreJson; this.stateSha = sh;
@@ -386,10 +439,27 @@ export class Store {
   }
 
 
+  /**
+   * PostgreSQL: po zapisie o nieznanym wyniku albo po wykryciu zmiany danych przez inny proces stan w pamięci
+   * jest wczytywany z bazy przed kolejną operacją — serwer nigdy nie pracuje na stanie innym niż zapisany.
+   * Zwraca null (stan aktualny) albo odpowiedź z błędem (baza nadal niedostępna).
+   */
+  heal() {
+    if (!this.needsReload) return null;
+    try { this.load(); this.needsReload = false; this.log("WARN", `Stan wczytany ponownie z bazy (rewizja ${this.state ? this.state.rev : "—"})`); return null; }
+    catch (e) { this.log("ERROR", "Ponowne wczytanie stanu z bazy nieudane: " + e.message); return { ok: false, code: "DB", error: t("Zapis w bazie nieudany — nic nie zapisano: {m}", { m: e.message }) }; }
+  }
+  /** Odpowiedź po nieudanym zapisie; przy nieznanym wyniku (zerwane połączenie w chwili zatwierdzania) — prośba o sprawdzenie. */
+  saveError(label, e) {
+    this.log("ERROR", `Zapis nieudany (${label}): ${e.message}`);
+    if (e && e.uncertain) return { ok: false, code: "DB_UNCERTAIN", error: t("Połączenie z bazą danych zostało przerwane w chwili zapisu. Odśwież program i sprawdź, czy operacja została zapisana, zanim wprowadzisz ją ponownie.") };
+    return { ok: false, error: t("Zapis w bazie nieudany — nic nie zapisano: {m}", { m: e.message }), code: "DB" };
+  }
   /** Komenda usługi: silnik na kopii → zapis atomowy → stan w pamięci. */
   execute(userId, cmd, args, lang, meta) {
     if (!Service.has(cmd)) return { ok: false, error: t("Nieznana komenda: {c}", { c: cmd }), code: "UNKNOWN" };
     I18N.setLang(lang || "pl");
+    { const h = this.heal(); if (h) return h; }
     const ctx = Object.assign({ user: { id: userId }, today: this.today() }, meta && { ip: meta.ip || "", ua: String(meta.ua || "").slice(0, 200) });
     const rev0 = this.state.rev;
     const { res, state } = this.runFast(cmd, work => Service.run(this.state, cmd, args, ctx, work));
@@ -397,7 +467,7 @@ export class Store {
       const u = R.byId(state.users, userId) || R.byId(this.state.users, userId);
       const journalArgs = cmd === "data.import" ? { operacje: (args.state && args.state.operations || []).length, rewizja: args.state && args.state.rev } : args;
       try { this.saveState(state, u, cmd, journalArgs, rev0); }
-      catch (e) { this.log("ERROR", `Zapis nieudany (${cmd}): ${e.message}`); return { ok: false, error: t("Zapis w bazie nieudany — nic nie zapisano: {m}", { m: e.message }), code: "DB" }; }
+      catch (e) { return this.saveError(cmd, e); }
       res.__changed = true;
     }
     return res;
@@ -432,11 +502,12 @@ export class Store {
   }
   /** Zmiana stanu przez hosta (bez komendy użytkownika): aktywacja, wpis audytu. Zapis atomowy jak execute. */
   applyChange(label, fn, journalArgs, actor) {
+    { const h = this.heal(); if (h) return h; }
     const rev0 = this.state.rev;
     const { res, state } = this.runFast(label, work => Service.apply(this.state, fn, work));
     if (state) {
       try { this.saveState(state, actor || null, label, journalArgs || {}, rev0); }
-      catch (e) { this.log("ERROR", `Zapis nieudany (${label}): ${e.message}`); return { ok: false, error: t("Zapis w bazie nieudany — nic nie zapisano: {m}", { m: e.message }), code: "DB" }; }
+      catch (e) { return this.saveError(label, e); }
       res.__changed = true;
     }
     return res;
@@ -462,7 +533,7 @@ export class Store {
   logLogin(login, userId, ok, reason, ip) {
     this.db.prepare("INSERT INTO login_log(ts, login, user_id, ok, reason, ip) VALUES (?, ?, ?, ?, ?, ?)").run(nowIso(), login || null, userId || null, ok ? 1 : 0, reason || "", ip || "");
   }
-  login(login, pw, ip) {
+  login(login, pw, ip, otp) {
     const L = String(login || "").trim().toLowerCase();
     if (!L || !pw) return { ok: false, code: "EMPTY", error: t("Podaj e-mail służbowy i hasło") };
     const em = R.validateCompanyEmail(L, this.state && this.state.config.companyDomains);
@@ -486,9 +557,47 @@ export class Store {
     if (st === "INVITED") { this.logLogin(L, u.id, false, N_("konto nieaktywowane"), ip); return { ok: false, code: "INVITED", error: u.selfRegistered ? t("Konto oczekuje na zatwierdzenie przez administratora. Otrzymasz dostęp po nadaniu roli i magazynu.") : t("Twoje konto nie zostało jeszcze aktywowane.") }; }
     if (st !== "ACTIVE") { this.logLogin(L, u.id, false, st === "SUSPENDED" ? N_("konto zawieszone") : N_("konto dezaktywowane"), ip); return { ok: false, code: "INACTIVE", error: t("Twoje konto jest nieaktywne.") }; }
     if (u.emailUnverified) { this.logLogin(L, u.id, false, N_("adres e-mail niepotwierdzony"), ip); return { ok: false, code: "UNVERIFIED", error: t("Adres e-mail nie został potwierdzony. Kliknij link z wiadomości albo poproś administratora o ponowne wysłanie.") }; }
+    // logowanie dwuetapowe: hasło poprawne, ale sesja powstaje dopiero po kodzie z telefonu (albo kodzie zapasowym)
+    if (this.twoFactor(u.id).on) {
+      if (!String(otp || "").trim()) return { ok: false, code: "TOTP", error: t("Podaj kod z aplikacji uwierzytelniającej") };
+      const used = this.checkSecondFactor(u.id, otp);
+      if (!used) {
+        const failed = acc.failed + 1, lock = failed >= this.cfg.security.maxFailed;
+        this.db.prepare("UPDATE accounts SET failed = ?, locked_until = ? WHERE user_id = ?").run(lock ? 0 : failed, lock ? new Date(Date.now() + this.cfg.security.lockMinutes * 60000).toISOString() : acc.locked_until, u.id);
+        this.logLogin(L, u.id, false, N_("błędny kod logowania dwuetapowego"), ip);
+        return { ok: false, code: "TOTP", error: t("Nieprawidłowy kod. Wpisz aktualny kod z aplikacji albo kod zapasowy.") };
+      }
+      if (used === "recovery") this.logLogin(L, u.id, true, N_("użyty kod zapasowy logowania dwuetapowego"), ip);
+    }
     this.db.prepare("UPDATE accounts SET failed = 0, locked_until = NULL, last_login = ? WHERE user_id = ?").run(nowIso(), u.id);
     this.logLogin(L, u.id, true, "", ip);
     return { ok: true, user: u, mustChange: !!acc.must_change };
+  }
+  /* ---------------- logowanie dwuetapowe (TOTP) ---------------- */
+  // Zapis w tabeli meta (klucz „2fa:<konto>”) — obejmują go kopie zapasowe i przenoszenie między SQLite i PostgreSQL.
+  twoFactorRecord(userId) { const r = this.db.prepare("SELECT value FROM meta WHERE key = ?").get("2fa:" + userId); try { return r ? JSON.parse(r.value) : null; } catch (e) { return null; } }
+  saveTwoFactor(userId, rec) {
+    if (rec) this.db.prepare("INSERT INTO meta(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run("2fa:" + userId, JSON.stringify(rec));
+    else this.db.prepare("DELETE FROM meta WHERE key = ?").run("2fa:" + userId);
+  }
+  twoFactor(userId) { const r = this.twoFactorRecord(userId); return { on: !!(r && r.on), since: r && r.on ? r.since : null, recoveryLeft: r && r.on ? r.recovery.length : 0 }; }
+  /** Nowy klucz do zeskanowania; działa dopiero po potwierdzeniu kodem (enableTwoFactor). */
+  startTwoFactor(userId) { const secret = newSecret(); this.saveTwoFactor(userId, { on: false, secret }); return secret; }
+  enableTwoFactor(userId, code) {
+    const r = this.twoFactorRecord(userId); if (!r || r.on) return null;
+    const step = verifyCode(r.secret, code); if (step === null) return null;
+    const codes = newRecoveryCodes();
+    this.saveTwoFactor(userId, { on: true, secret: r.secret, step, since: nowIso(), recovery: codes.map(recoveryHash) });
+    return codes;
+  }
+  /** Kod z aplikacji (jednorazowy w swoim okresie) albo kod zapasowy (usuwany po użyciu). Zwraca „totp” | „recovery” | null. */
+  checkSecondFactor(userId, code) {
+    const r = this.twoFactorRecord(userId); if (!r || !r.on) return null;
+    const step = verifyCode(r.secret, code, r.step);
+    if (step !== null) { this.saveTwoFactor(userId, Object.assign(r, { step })); return "totp"; }
+    const h = recoveryHash(code), i = r.recovery.indexOf(h);
+    if (i < 0) return null;
+    r.recovery.splice(i, 1); this.saveTwoFactor(userId, r); return "recovery";
   }
   /* ---------------- sesje ---------------- */
   createSession(userId, ip, ua) {
@@ -507,6 +616,13 @@ export class Store {
     if (!u || R.statusOf(u) !== "ACTIVE" || u.emailUnverified) { this.dropSession(token); return null; }
     if (now - Date.parse(s.last_seen) > 15000) this.db.prepare("UPDATE sessions SET last_seen = ? WHERE token_hash = ?").run(new Date(now).toISOString(), s.token_hash);
     return { userId: s.user_id, user: u };
+  }
+  /** Czy sesja nadal trwa — bez przedłużania czasu bezczynności (kontrola otwartych połączeń na żywo). */
+  sessionAlive(tokenHash) {
+    const s = this.db.prepare("SELECT user_id, last_seen, expires_at FROM sessions WHERE token_hash = ?").get(tokenHash);
+    if (!s || Date.parse(s.expires_at) < Date.now() || Date.now() - Date.parse(s.last_seen) > this.cfg.session.idleMinutes * 60000) return false;
+    const u = this.state && R.byId(this.state.users, s.user_id);
+    return !!u && R.statusOf(u) === "ACTIVE" && !u.emailUnverified;
   }
   dropSession(token) { if (token) this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha256(token)); }
   dropUserSessions(userId, exceptToken) {
@@ -562,12 +678,13 @@ export class Store {
   register(rec, password, lang, meta) {
     I18N.setLang(lang || "pl");
     const pe = AuthLib.passwordError(password, rec && rec.email); if (pe) return { ok: false, errors: { password: pe }, error: pe };
+    { const h = this.heal(); if (h) return h; }
     const rev0 = this.state.rev;
     // adres potwierdza się linkiem z e-maila; administratorzy dostają powiadomienie po potwierdzeniu
     const { res, state } = this.runFast("auth.register", work => Service.register(this.state, rec, this.today(), meta, { emailUnverified: true }, work));
     if (!state) return res;
     try { this.saveState(state, null, "auth.register", { email: res.rec.login }, rev0); }
-    catch (e) { return { ok: false, error: t("Zapis w bazie nieudany — nic nie zapisano: {m}", { m: e.message }) }; }
+    catch (e) { return this.saveError("auth.register", e); }
     this.setPassword(res.rec.id, password, false);
     this.log("INFO", `Rejestracja: ${res.rec.login} — oczekuje na potwierdzenie adresu i zatwierdzenie`);
     return { ok: true, userId: res.rec.id };
@@ -654,41 +771,79 @@ export class Store {
     const stats = Object.fromEntries(this.db.prepare("SELECT status, COUNT(*) AS n FROM outbox GROUP BY status").all().map(r => [r.status, r.n]));
     return { rows, stats };
   }
-  dropAccount(userId) { this.tx(() => { this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId); this.db.prepare("DELETE FROM accounts WHERE user_id = ?").run(userId); }); }
+  dropAccount(userId) { this.tx(() => { this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId); this.db.prepare("DELETE FROM accounts WHERE user_id = ?").run(userId); this.saveTwoFactor(userId, null); }); }
 
   /* ---------------- kopie zapasowe ---------------- */
   backup(reason = "manual") {
     const stamp = nowIso().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     const name = `resinvest-${stamp}-${reason}.sqlite`, file = join(this.cfg.backupDir, name);
     if (existsSync(file)) return { ok: true, name, file };
-    this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    // SQLite: VACUUM INTO; PostgreSQL: spójny obraz bazy zapisany w tym samym formacie pliku .sqlite
+    // (jedna procedura przywracania i wycofania dla obu silników)
+    if (this.pg) exportPgToSqlite(this.db, file); else this.db.snapshotTo(file);
+    this.verifyBackup(file);
     try { this.db.prepare("INSERT INTO meta(key, value) VALUES ('last_backup', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(nowIso()); } catch (e) { /* baza sprzed tabeli meta */ }
     this.pruneBackups();
     this.log("INFO", `Kopia zapasowa: ${name}`);
     let scans = null; try { scans = this.syncScans(); } catch (e) { this.log("WARN", "Kopia skanów: " + e.message); }
+    if (this.cfg.backup.background) { this.shareInBackground(); return { ok: true, name, file, copies: [], scans }; }
     return { ok: true, name, file, copies: this.copyBackup(file, name), scans };
+  }
+  /**
+   * Kontrola gotowej kopii: spójność pliku i ten sam stan danych, co w pracującej bazie (rewizja i głowa dziennika).
+   * Kopia, której nie dałoby się przywrócić, nie jest uznawana za kopię: zmiana nazwy na „…uszkodzona” i błąd w dzienniku.
+   */
+  verifyBackup(file) {
+    let problem = "";
+    try {
+      const db = new DatabaseSync(file, { readOnly: true });
+      try {
+        const chk = Object.values(db.prepare("PRAGMA integrity_check(1)").get() || {})[0];
+        if (chk !== "ok") problem = String(chk);
+        else {
+          const one = (d, sql) => Object.values(d.prepare(sql).get() || { x: null })[0], HEAD = "SELECT hash AS x FROM journal ORDER BY seq DESC LIMIT 1";
+          const head = this.db.hasTable("journal") ? one(db, HEAD) : null;
+          // --backup-now obok pracującego serwera: baza mogła pójść dalej — wtedy głowa dziennika kopii musi być w dzienniku bazy
+          const moved = head && head !== one(this.db, HEAD);
+          if (moved && !this.db.prepare("SELECT 1 AS x FROM journal WHERE hash = ?").get(head)) problem = "dziennik kopii nie należy do tej bazy";
+          if (!moved) for (const sql of ["SELECT sha256 AS x FROM state WHERE id = 1", HEAD, "SELECT COUNT(*) AS x FROM rows", "SELECT COUNT(*) AS x FROM accounts"])
+            if (this.db.hasTable(/FROM (\w+)/.exec(sql)[1]) && one(db, sql) !== one(this.db, sql)) { problem = "zawartość różni się od bazy (" + /FROM (\w+)/.exec(sql)[1] + ")"; break; }
+        }
+      } finally { db.close(); }
+    } catch (e) { problem = e.message; }
+    if (!problem) return;
+    const bad = file.replace(/\.sqlite$/, ".uszkodzona");
+    try { renameSync(file, bad); } catch (e) { /* plik zostaje pod dotychczasową nazwą */ }
+    this.log("ERROR", `KOPIA ZAPASOWA NIEUDANA — plik nie przeszedł kontroli: ${problem} (${bad})`);
+    throw new Error("Kopia zapasowa nie przeszła kontroli: " + problem);
   }
   /**
    * 3.12: druga kopia w folderze firmy (np. udział sieciowy \\ue.cz\EPRPL\Data\BIOMASA\kopie, BACKUP_COPY_TO).
    * Baza zostaje na dysku lokalnym (SQLite w trybie WAL nie może pracować na udziale SMB) — na udział trafia tylko gotowy plik kopii.
    * Brak połączenia (VPN rozłączony) nie zatrzymuje serwera: kopia lokalna jest zawsze, błąd udziału trafia do dziennika.
    */
-  copyBackup(file, name) {
-    const out = [];
-    for (const dir of this.cfg.backup.copyTo || []) {
-      try {
-        mkdirSync(dir, { recursive: true });
-        copyFileSync(file, join(dir, name));
-        const limit = Date.now() - this.cfg.backup.keepDays * 86400000;
-        for (const f of readdirSync(dir)) if (/^resinvest-.*-(auto|daily)\.sqlite$/.test(f)) { try { if (statSync(join(dir, f)).mtimeMs < limit) unlinkSync(join(dir, f)); } catch (e) {} }
-        out.push({ dir, ok: true });
-        this.log("INFO", `Kopia w folderze firmy: ${join(dir, name)}`);
-      } catch (e) {
-        out.push({ dir, ok: false, error: e.message });
-        this.log("WARN", `Kopia w folderze firmy NIEUDANA (${dir}) — sprawdź połączenie VPN / dostęp do udziału: ${e.message}`);
-      }
-    }
-    return out;
+  copyBackup(file, name) { return copyBackupTo(this.cfg.backup.copyTo, file, name, this.cfg.backup, (l, m) => this.log(l, m)); }
+  /**
+   * Kopia do folderu firmy w osobnym procesie (pracujący serwer): najnowsza kopia bazy i brakujące skany.
+   * Jeden proces naraz; zlecenia z tego czasu łączą się w jedno kolejne. Proces zawieszony na udziale jest kończony po 30 min.
+   */
+  shareInBackground() {
+    if (!(this.cfg.backup.copyTo || []).length) return;
+    if (this.shareProc) { this.shareAgain = true; return; }
+    const b = this.cfg.backup, p = this.shareProc = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", join(ROOT, "server", "share-copy.mjs")], { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, timeout: 1800000 });
+    let text = "";
+    p.stdout.setEncoding("utf8"); p.stdout.on("data", x => { text += x; });
+    p.stdin.on("error", () => { /* proces zakończył się wcześniej */ });
+    p.stdin.end(JSON.stringify({ dirs: b.copyTo, key: b.key || "", keepDays: b.keepDays, backupDir: this.cfg.backupDir, scansDir: this.cfg.scansDir }));
+    const done = err => {
+      if (this.shareProc !== p) return;
+      this.shareProc = null; let failed = !!err;
+      for (const line of text.split("\n")) { try { const m = JSON.parse(line); this.log(m.level === "INFO" ? "INFO" : "WARN", String(m.text)); if (m.level !== "INFO") failed = true; } catch (e) { /* pusty wiersz */ } }
+      if (err) this.log("WARN", "Kopia w folderze firmy NIEUDANA: " + err);
+      this.shareRetryAt = failed ? Date.now() + 2 * 3600000 : 0;            // udział wróci (VPN) — ponowienie co 2 godziny
+      if (this.shareAgain) { this.shareAgain = false; this.shareInBackground(); }
+    };
+    p.on("error", e => done(e.message)); p.on("close", (code, signal) => done(signal ? "przekroczony czas (" + signal + ")" : ""));
   }
   /* ---------------- 3.14: skany dokumentów ---------------- */
   /** Bezpieczna ścieżka pliku skanu („SKANY MAJ 2026/plik.jpg”) — tylko wewnątrz folderu skanów. */
@@ -718,26 +873,12 @@ export class Store {
   syncScans() {
     const src = this.cfg.scansDir, out = { files: 0, copied: 0, targets: [] };
     if (!existsSync(src)) return out;
-    const targets = [this.cfg.scansBackupDir].concat((this.cfg.backup.copyTo || []).map(d => join(d, "skany")));
+    const targets = [this.cfg.scansBackupDir].concat(this.cfg.backup.background ? [] : (this.cfg.backup.copyTo || []).map(d => join(d, "skany")));
     for (const dst of targets) {
-      let copied = 0;
-      try {
-        for (const folder of readdirSync(src)) {
-          if (!/^SKANY [A-ZĄĆĘŁŃÓŚŹŻ]+ \d{4}$/.test(folder)) continue;
-          const sd = join(src, folder), dd = join(dst, folder);
-          for (const f of readdirSync(sd)) {
-            if (f.includes(".tmp-")) continue;
-            const sp = join(sd, f), dp = join(dd, f), st = statSync(sp);
-            if (dst === targets[0]) out.files++;
-            let same = false; try { same = statSync(dp).size === st.size; } catch (e) { /* brak w kopii */ }
-            if (!same) { mkdirSync(dd, { recursive: true }); copyFileSync(sp, dp); copied++; }
-          }
-        }
-        out.targets.push({ dir: dst, ok: true, copied }); out.copied += copied;
-      } catch (e) {
-        out.targets.push({ dir: dst, ok: false, error: e.message });
-        this.log("WARN", `Kopia skanów NIEUDANA (${dst}): ${e.message}`);
-      }
+      // poza serwer trafiają pliki zaszyfrowane (gdy jest BACKUP_KEY)
+      const r = mirrorScans(src, dst, dst === targets[0] ? "" : this.cfg.backup.key, (l, m) => this.log(l, m));
+      if (dst === targets[0]) out.files = r.files;
+      out.targets.push(r.target); if (r.target.ok) out.copied += r.copied;
     }
     if (out.copied) this.log("INFO", `Kopia skanów: ${out.copied} nowych plików (${out.files} w folderze skanów)`);
     return out;
@@ -750,6 +891,13 @@ export class Store {
   pruneBackups() {
     const limit = Date.now() - this.cfg.backup.keepDays * 86400000;
     for (const b of this.listBackups()) if (Date.parse(b.created) < limit && /-(auto|daily)\.sqlite$/.test(b.name)) { try { unlinkSync(join(this.cfg.backupDir, b.name)); } catch (e) {} }
+  }
+  /** Dzienniki tekstowe serwera starsze niż rok (dziennik zmian i audyt w bazie nie są nigdy usuwane). */
+  pruneLogs(days = 365) {
+    const dir = join(this.cfg.dataDir, "logs"), limit = Date.now() - days * 86400000;
+    let n = 0;
+    try { for (const f of readdirSync(dir)) if (/^server-\d{4}-\d\d-\d\d\.log$/.test(f) && Date.parse(f.slice(7, 17)) < limit) { unlinkSync(join(dir, f)); n++; } } catch (e) { /* brak folderu dzienników */ }
+    return n;
   }
   lastBackup() { const r = this.db.prepare("SELECT value FROM meta WHERE key = 'last_backup'").get(); return r ? r.value : null; }
   /** Kopia automatyczna: raz dziennie po wskazanej godzinie, oraz przy starcie, jeśli ostatnia jest starsza niż 24 h. */

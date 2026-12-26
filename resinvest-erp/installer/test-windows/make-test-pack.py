@@ -6,8 +6,8 @@ import json, os, zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 version = json.load(open(os.path.join(ROOT, "package.json"), encoding="utf-8"))["version"]
-TESTS = ["engine", "features311", "features312", "editions312", "mail313", "features314", "scans314", "smtp", "server", "storage", "auth"]
-INCLUDE = ["app/src", "server", "config/app.config.json", "config/server.config.json", "tools/make-edition.mjs",
+TESTS = ["engine", "features311", "features312", "editions312", "mail313", "features314", "features315", "server-modules315", "yardplan315", "yardplan-server315", "eudr316", "eudr-server316", "orders317", "orders-server317", "weigh318", "weigh-server318", "cee100", "security100", "scans314", "smtp", "server", "storage", "auth"]
+INCLUDE = ["app/src", "server", "config/app.config.json", "config/server.config.json", "tools/make-edition.mjs", "app/vendor", "tests/support",
            "installer/editions", ".env.example", "package.json", "ResInvest_ERP.html", "LICENSE"] + [f"tests/{t}.test.mjs" for t in TESTS]
 
 out = os.path.join(ROOT, "installer", "Output", f"ResInvestERP-testy-{version}.zip")

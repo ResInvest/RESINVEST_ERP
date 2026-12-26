@@ -6,25 +6,42 @@
    Opcje:         --port 8080  --data <katalog>  --open (otwórz przeglądarkę)
                   --backup-now                      (kopia i zakończenie)
                   --restore <plik.sqlite>           (przywrócenie kopii; serwer zatrzymany)
+   Baza danych:   DB_DRIVER=sqlite (domyślnie, plik lokalny) albo DB_DRIVER=postgres (tryb firmowy) — server.env;
+                  migracja SQLite → PostgreSQL i wycofanie: tools/db-migrate.mjs (docs/POSTGRESQL.md)
                   --reset-password <login>          (nowe hasło tymczasowe; serwer zatrzymany)
+                  --reset-2fa <login>               (wyłączenie logowania dwuetapowego — utrata telefonu i kodów)
+                  --tls-setup [nazwa lub IP …]      (HTTPS: urząd firmy i certyfikat serwera — server/tls-setup.mjs)
+                  --backup-key                      (klucz szyfrowania kopii wysyłanych do folderu firmy)
+                  --decrypt <plik.enc> <plik>       (odszyfrowanie kopii lub skanu kluczem BACKUP_KEY)
+                  --pg-setup [plik.json]            (PostgreSQL 17 dołączony do instalatora — server/pg-local.mjs)
                   --check                           (kontrola spójności bazy i dziennika)
                   --mail-test <adres>               (wiadomość próbna — sprawdzenie poczty)
    Interfejs: ten sam plik ResInvest_ERP.html co w trybie lokalnym — wykrywa
    serwer (/api/health) i przełącza się na logowanie z sesją serwerową.
    ========================================================================= */
-import { createServer as createHttp } from "node:http";
+import { createServer as createHttp, get as httpGet } from "node:http";
 import { createServer as createHttps } from "node:https";
-import { readFileSync, writeFileSync, existsSync, copyFileSync, createReadStream, statSync, renameSync, mkdirSync, unlinkSync } from "node:fs";
+import { createServer as createNet } from "node:net";
+import { readFileSync, writeFileSync, existsSync, createReadStream, statSync, renameSync, mkdirSync, unlinkSync } from "node:fs";
 import { join, dirname } from "node:path";
-import { gzipSync, gzip } from "node:zlib";
 import { spawn } from "node:child_process";
 import { randomBytes, createHash } from "node:crypto";
 import { networkInterfaces } from "node:os";
 import { ROOT, Store, ROWS, loadConfig, loadEnv, parseDomains, makeLogger, verifyPassword, I18N, R, AuthLib, Service } from "./core.mjs";
 import { mailConfig, mailInfo, mailHint, sendMail, compose, sendRaw } from "./mail.mjs";
+import { databaseConfig } from "./db/index.mjs";
+import { gzipSync } from "node:zlib";
+import { SEC_HEADERS, createResponder, readBody, readRaw, cookies } from "./http/respond.mjs";
+import { createClientInfo, parseProxies } from "./http/client-info.mjs";
+import { otpUri } from "./totp.mjs";
+import { createStateViews, sinceOf } from "./http/state-view.mjs";
+import { createWindowLimiter } from "./http/rate-limit.mjs";
+import { envValue, setEnvLine, writeEnvKeys } from "./env-file.mjs";
+import { createEudrRoutes } from "./eudr-routes.mjs";
+import { createScaleRoutes } from "./scale/routes.mjs";
 
-const [major, minor] = process.versions.node.split(".").map(Number);
-if (major < 22 || (major === 22 && minor < 13)) { console.error(`ResInvest ERP Serwer wymaga Node.js 22.13 lub nowszego (jest ${process.versions.node}).`); process.exit(1); }
+const [major] = process.versions.node.split(".").map(Number);
+if (major < 24) { console.error(`ResInvest ERP Serwer wymaga Node.js 24 lub nowszego (jest ${process.versions.node}).`); process.exit(1); }
 
 const t = (s, p) => I18N.t(s, p);
 const N_ = s => s;
@@ -37,23 +54,100 @@ const { env, files: envFiles } = loadEnv(cfg.dataDir);
 let mailCfg = mailConfig(env, cfg.dataDir);           // 3.13: przeładowywane po zmianie w Poczta → Konfiguracja poczty
 // 3.12: druga kopia bazy w folderze firmy (udział sieciowy) — lista folderów rozdzielona średnikiem
 cfg.backup.copyTo = String(env.BACKUP_COPY_TO || "").split(";").map(x => x.trim()).filter(Boolean);
+cfg.backup.key = String(env.BACKUP_KEY || "").trim();
+if (env.TLS_CERT && env.TLS_KEY) cfg.tls = { cert: String(env.TLS_CERT), key: String(env.TLS_KEY) };
 const HOURS = { invite: Number(env.INVITE_HOURS) || 72, reset: Number(env.RESET_HOURS) || 1, confirm: Number(env.CONFIRM_HOURS) || 48 };
+
+/* ---------------- przygotowanie bazy PostgreSQL z instalatora (strona „Baza danych”) ---------------- */
+// --db-setup <plik.json>: konto i baza programu, połączenie, zapis do server.env, przeniesienie danych z SQLite.
+// Wykonywane przed otwarciem bazy (błędna konfiguracja w server.env nie blokuje jej poprawienia). Szczegóły: server/db-setup.mjs
+if (arg("--db-setup")) {
+  let b = {};
+  const out = (code, lines) => {
+    const text = lines.join("\r\n");
+    console.log(text);
+    if (b.resultFile) { try { writeFileSync(String(b.resultFile), "\uFEFF" + text + "\r\n"); } catch (e) { /* tylko konsola */ } }
+    process.exit(code);
+  };
+  try { b = JSON.parse(readFileSync(String(arg("--db-setup")), "utf8").replace(/^\uFEFF/, "")); }
+  catch (e) { console.log("Błąd: nie można odczytać ustawień bazy (" + e.message + ")"); process.exit(2); }
+  const { dbSetup } = await import("./db-setup.mjs");
+  let r;
+  try { r = dbSetup(cfg, b, log); } catch (e) { r = { code: 2, lines: ["Błąd przygotowania bazy: " + e.message] }; }
+  log(r.code === 0 ? "INFO" : "ERROR", "Baza danych z instalatora: " + r.lines.join(" | "));
+  out(r.code, r.lines);
+}
+// --wait-ready [s]: czeka, aż pracujący serwer odpowie (instalator, skróty); kod 0 = działa
+if (arg("--wait-ready")) {
+  const end = Date.now() + 1000 * (Number(arg("--wait-ready")) || 60);
+  const ask = () => new Promise(ok => {
+    const q = httpGet({ host: "127.0.0.1", port: cfg.port, path: "/api/health", timeout: 3000 }, r => { let x = ""; r.on("data", d => { x += d; }); r.on("end", () => ok(r.statusCode === 308 || x.includes('"app":"resinvest-erp"'))); });
+    q.on("timeout", () => q.destroy()); q.on("error", () => ok(false));
+  });
+  do { if (await ask()) process.exit(0); await new Promise(ok => setTimeout(ok, 500)); } while (Date.now() < end);
+  process.exit(1);
+}
+// --pg-setup [plik.json]: własny PostgreSQL 17 z instalatora (klaster w folderze danych, usługa Windows, tylko ten komputer)
+if (arg("--pg-setup")) {
+  const f = arg("--pg-setup"), { pgSetup } = await import("./pg-local.mjs");
+  let b = {}, r;
+  try { if (f !== true) b = JSON.parse(readFileSync(String(f), "utf8").replace(/^\uFEFF/, "")); r = await pgSetup(cfg, b, log); }
+  catch (e) { r = { code: 2, lines: ["Błąd przygotowania PostgreSQL: " + e.message] }; }
+  log(r.code === 0 ? "INFO" : "ERROR", "PostgreSQL z instalatora: " + r.lines.join(" | "));
+  console.log(r.lines.join("\r\n"));
+  if (b.resultFile) { try { writeFileSync(String(b.resultFile), "\uFEFF" + r.lines.join("\r\n") + "\r\n"); } catch (e) { /* tylko konsola */ } }
+  process.exit(r.code);
+}
+if (arg("--tls-setup")) {
+  const { tlsSetup } = await import("./tls-setup.mjs");
+  const i = process.argv.indexOf("--tls-setup"), names = [];
+  for (let k = i + 1; k < process.argv.length && !process.argv[k].startsWith("--"); k++) names.push(process.argv[k]);
+  try {
+    const r = tlsSetup(cfg.dataDir, names);
+    log("INFO", `HTTPS: certyfikat serwera dla ${r.names.join(", ")} (ważny do ${r.validTo})${r.newCa ? ", nowy urząd firmy" : ""}`);
+    console.log(`Certyfikat urzędu do zainstalowania na komputerach pracowników (Zaufane główne urzędy certyfikacji):\n  ${r.ca}\n  SHA-256: ${r.fingerprint}\nPo ponownym uruchomieniu serwera program działa pod adresem https://${r.names[0]}:${cfg.port}/`);
+    process.exit(0);
+  } catch (e) { console.error("Błąd: " + e.message); process.exit(1); }
+}
+if (arg("--backup-key")) {
+  if (cfg.backup.key) { console.error("Klucz BACKUP_KEY jest już ustawiony w server.env — nie zmieniono (starsze kopie wymagają dotychczasowego klucza)."); process.exit(1); }
+  const { newBackupKey } = await import("./backup-crypto.mjs");
+  const key = newBackupKey();
+  writeEnvKeys(cfg.dataDir, { BACKUP_KEY: key });
+  console.log(`Klucz szyfrowania kopii: ${key}\nZAPISZ GO POZA TYM KOMPUTEREM (np. sejf haseł firmy). Bez klucza zaszyfrowanych kopii nie da się odczytać,\ntakże po awarii tego serwera. Szyfrowanie działa po ponownym uruchomieniu serwera.`);
+  process.exit(0);
+}
+if (arg("--decrypt")) {
+  const { decryptFile } = await import("./backup-crypto.mjs");
+  const i = process.argv.indexOf("--decrypt"), src = process.argv[i + 1], out = process.argv[i + 2];
+  if (!src || !out || existsSync(out)) { console.error("Użycie: --decrypt <plik.enc> <plik wynikowy> (plik wynikowy nie może istnieć)"); process.exit(1); }
+  try { decryptFile(src, out, cfg.backup.key); console.log("Odszyfrowano: " + out); process.exit(0); } catch (e) { console.error("Błąd: " + e.message); process.exit(1); }
+}
+// silnik bazy z server.env (DB_DRIVER) — błąd konfiguracji zatrzymuje start z czytelnym komunikatem (bez hasła)
+try { cfg.database = databaseConfig(env); }
+catch (e) { console.error("Konfiguracja bazy danych: " + e.message); process.exit(1); }
+const openStore = (c, l) => {
+  try { return new Store(c, l); }
+  catch (e) {
+    if (c.database.driver !== "postgres" || !(e && (e.name === "PgError" || /PostgreSQL/.test(String(e.message))))) throw e;
+    log("ERROR", "Baza PostgreSQL niedostępna — serwer nie został uruchomiony: " + e.message);
+    console.error("Sprawdź DB_HOST / DB_PORT / DB_NAME / DB_USER / DB_PASSWORD (albo DATABASE_URL) w server.env oraz czy usługa PostgreSQL działa.");
+    process.exit(3);
+  }
+};
 
 /* ---------------- polecenia administracyjne (bez uruchamiania serwera) ---------------- */
 if (arg("--restore")) {
-  const src = String(arg("--restore"));
-  if (!existsSync(src)) { console.error("Brak pliku: " + src); process.exit(1); }
-  const probe = new Store(Object.assign({}, cfg, { dataDir: join(cfg.dataDir, ".restore-check"), backupDir: join(cfg.dataDir, ".restore-check") }), () => {});
-  probe.close();
-  const target = join(cfg.dataDir, "resinvest.sqlite");
-  if (existsSync(target)) { const keep = join(cfg.backupDir, `resinvest-${new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}-pre-restore.sqlite`); copyFileSync(target, keep); console.log("Poprzednia baza zachowana: " + keep); }
-  for (const x of ["-wal", "-shm"]) if (existsSync(target + x)) renameSync(target + x, target + x + ".old");
-  copyFileSync(src, target);
-  const s = new Store(cfg, console.log.bind(console, "[restore]"));
-  console.log(s.integrity.ok ? `Przywrócono: rewizja ${s.state ? s.state.rev : "—"}.` : "UWAGA: " + s.integrity.notes.join("; "));
-  s.close(); process.exit(0);
+  // Kopia (.sqlite albo zaszyfrowana .enc) jest najpierw sprawdzana, bieżąca baza zachowana jako „pre-restore”;
+  // PostgreSQL: dane zastępowane w jednej transakcji, SQLite: podmiana pliku — szczegóły: server/migrate.mjs
+  const { restoreToPostgres, restoreToSqlite } = await import("./migrate.mjs");
+  const r = (cfg.database.driver === "postgres" ? restoreToPostgres : restoreToSqlite)(cfg, String(arg("--restore")), (lvl, m) => console.log(`[restore] ${m}`));
+  if (!r.ok) { console.error("Przywracanie przerwane — baza bez zmian: " + r.error); process.exit(1); }
+  if (r.kept) console.log("Poprzednia baza zachowana: " + r.kept);
+  console.log(r.integrity.ok ? `Przywrócono: rewizja ${r.rev == null ? "—" : r.rev}.` : "UWAGA: " + r.integrity.notes.join("; "));
+  process.exit(r.integrity.ok ? 0 : 2);
 }
-const store = new Store(cfg, log);
+const store = openStore(cfg, log);
 if (arg("--check")) { console.log(JSON.stringify({ ok: store.integrity.ok, notes: store.integrity.notes, rev: store.state && store.state.rev, journal: store.journalCount }, null, 1)); store.close(); process.exit(store.integrity.ok ? 0 : 2); }
 if (arg("--backup-now")) { const r = store.backup("manual"); console.log(r.file); store.close(); process.exit(0); }
 if (arg("--reset-password")) {
@@ -66,6 +160,14 @@ if (arg("--reset-password")) {
   store.close(); process.exit(0);
 }
 
+if (arg("--reset-2fa")) {
+  const login = String(arg("--reset-2fa")).toLowerCase(), u = store.state && store.state.users.find(x => x.login === login);
+  if (!u) { console.error("Nie znaleziono loginu: " + login); process.exit(1); }
+  store.saveTwoFactor(u.id, null); store.dropUserSessions(u.id);
+  store.logLogin(login, u.id, true, N_("wyłączenie logowania dwuetapowego z konsoli serwera"), "console");
+  console.log(`Logowanie dwuetapowe dla ${login}: wyłączone.`);
+  store.close(); process.exit(0);
+}
 if (arg("--mail-test")) {
   const to = String(arg("--mail-test"));
   const r = await sendMail(mailCfg, "passwordChanged", to, { name: "Test", email: to }, log);
@@ -74,142 +176,45 @@ if (arg("--mail-test")) {
 }
 
 /* ---------------- HTTP ---------------- */
-// connect-src data: — intro zamienia osadzony film na Blob przez fetch(data:) (bez połączeń sieciowych; 3.13)
-const SEC_HEADERS = {
-  "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer",
-  "Content-Security-Policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
-};
 const tls = cfg.tls && cfg.tls.cert && cfg.tls.key && existsSync(cfg.tls.cert) && existsSync(cfg.tls.key);
 const COOKIE = "riw_sid";
-const clients = new Set();   // SSE
-const ipHits = new Map();
+const clients = new Map();   // SSE: odpowiedź → { token (skrót), userId }
+if (tls) SEC_HEADERS["Strict-Transport-Security"] = "max-age=604800";
+let clientInfo;
+try { clientInfo = createClientInfo({ proxies: parseProxies(env.TRUSTED_PROXIES), tls: !!tls }); }
+catch (e) { log("ERROR", e.message); console.error("Konfiguracja: " + e.message); store.close(); process.exit(1); }
+const { ipOf, protoOf, isLocal, originOf } = clientInfo;
+/** Zamknięcie połączeń na żywo: po wylogowaniu, zmianie hasła, odebraniu dostępu albo wygaśnięciu sesji. */
+function closeDeadClients() {
+  for (const [res, c] of clients) if (!store.sessionAlive(c.token)) { clients.delete(res); try { res.end(); } catch (e) { /* zamknięte */ } }
+}
+const limiter = createWindowLimiter();     // logowania z adresu IP i wysyłka e-mail (okno przesuwne)
 
-function send(req, res, status, body, type = "application/json; charset=utf-8", extra = {}) {
-  const view = body && typeof body === "object" && !Buffer.isBuffer(body) ? body[VIEW] : null;
-  const wantGz = /\bgzip\b/.test(req.headers["accept-encoding"] || "");
-  let data;
-  if (view) {
-    const rest = JSON.stringify(Object.assign({}, body)).slice(1, -1);          // pola odpowiedzi poza stanem (ok, res, mail…)
-    if (rest === '"ok":true' && wantGz) {                                          // odczyt stanu — gotowa, zapamiętana kompresja
-      if (view.gz) data = view.gz;
-      else {
-        // 3.14: pełny stan (MB) kompresowany w wątku roboczym — serwer w tym czasie obsługuje innych; równoczesne prośby
-        // o ten sam widok czekają na jedną kompresję (wcześniej gzipSync blokował serwer przy otwieraniu programu przez wiele osób)
-        if (!view.gzWait) view.gzWait = new Promise((ok, fail) => gzip(Buffer.from("{" + rest + "," + view.body + "}"), { level: 1 }, (e, out) => e ? fail(e) : ok(out)));
-        view.gzWait.then(out => { view.gz = out; send(req, res, status, body, type, extra); }, e => {
-          log("ERROR", "Kompresja stanu: " + e.message); view.gzWait = null;
-          const raw = "{" + rest + "," + view.body + "}";               // bez kompresji (awaryjnie)
-          res.writeHead(status, Object.assign({ "Content-Type": type, "Cache-Control": "no-store" }, SEC_HEADERS, extra, { "Content-Length": Buffer.byteLength(raw) })); res.end(raw);
-        });
-        return;
-      }
-    } else data = "{" + (rest ? rest + "," : "") + view.body + "}";
-  } else data = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-  const headers = Object.assign({ "Content-Type": type, "Cache-Control": "no-store" }, SEC_HEADERS, extra);
-  if (data === (view && view.gz)) headers["Content-Encoding"] = "gzip";
-  else if (data.length > 2048 && wantGz) { data = gzipSync(data, { level: 1 }); headers["Content-Encoding"] = "gzip"; }
-  headers["Content-Length"] = Buffer.byteLength(data);
-  res.writeHead(status, headers); res.end(data);
-}
-const json = (req, res, status, obj, extra) => send(req, res, status, obj, "application/json; charset=utf-8", extra);
-function readBody(req, limit = 60 * 1024 * 1024) {
-  return new Promise((resolve, reject) => {
-    if (Number(req.headers["content-length"] || 0) > limit) { reject(new Error("too large")); req.resume(); return; }
-    const chunks = []; let n = 0;
-    req.on("data", c => { n += c.length; if (n > limit) { reject(new Error("too large")); req.destroy(); } else chunks.push(c); });
-    req.on("end", () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}); } catch (e) { reject(e); } });
-    req.on("error", reject);
-  });
-}
-/** 3.14: surowa treść żądania (pliki skanów) z limitem rozmiaru; przekroczenie → błąd „too large”. */
-function readRaw(req, limit) {
-  return new Promise((resolve, reject) => {
-    const declared = Number(req.headers["content-length"] || 0);
-    if (declared > limit) { reject(Object.assign(new Error("too large"), { code: "TOO_LARGE" })); req.resume(); return; }
-    const chunks = []; let n = 0, done = false;
-    req.on("data", c => { if (done) return; n += c.length; if (n > limit) { done = true; reject(Object.assign(new Error("too large"), { code: "TOO_LARGE" })); req.resume(); } else chunks.push(c); });
-    req.on("end", () => { if (!done) { done = true; resolve(Buffer.concat(chunks)); } });
-    req.on("error", e => { if (!done) { done = true; reject(e); } });
-  });
-}
-const cookies = req => Object.fromEntries(String(req.headers.cookie || "").split(";").map(x => x.trim().split("=")).filter(x => x[0]).map(([k, ...v]) => [k, decodeURIComponent(v.join("="))]));
-const ipOf = req => (req.socket.remoteAddress || "").replace(/^::ffff:/, "");
+const { send, json } = createResponder((lvl, m) => log(lvl, m));
 const langOf = (req, user) => (user && user.lang && I18N.has(user.lang)) ? user.lang : (String(req.headers["accept-language"] || "").slice(0, 2).toLowerCase().replace(/[^a-z]/g, "") || "pl");
-const sessionCookie = token => `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/${tls ? "; Secure" : ""}`;
-const clearCookie = `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${tls ? "; Secure" : ""}`;
-function rateLimited(ip) {
-  const now = Date.now(), win = 15 * 60000, arr = (ipHits.get(ip) || []).filter(x => now - x < win);
-  arr.push(now); ipHits.set(ip, arr);
-  return arr.length > cfg.security.ipAttemptsPer15Min;
-}
+const secureOf = req => protoOf(req) === "https" ? "; Secure" : "";
+const sessionCookie = (token, req) => `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/${secureOf(req)}`;
+const clearCookie = req => `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureOf(req)}`;
+const rateLimited = ip => limiter.hit("ip:" + ip, cfg.security.ipAttemptsPer15Min, 15);
 function broadcast(rev, by) {
   const msg = `event: rev\ndata: ${JSON.stringify({ rev, by })}\n\n`;
-  for (const c of clients) { try { c.write(msg); } catch (e) { clients.delete(c); } }
+  closeDeadClients();
+  for (const c of clients.keys()) { try { c.write(msg); } catch (e) { clients.delete(c); } }
 }
-/**
- * Stan wysyłany do przeglądarki — WYŁĄCZNIE widok użytkownika (izolacja magazynów, Service.project).
- * Konta i hasła nie są częścią stanu.
- */
-/**
- * Widok stanu dla użytkownika (tylko jego magazyny). Wynik jest zapamiętywany dla bieżącej rewizji: wielu pracowników
- * odczytujących ten sam stan nie powoduje ponownego liczenia, zamiany na JSON ani kompresji (test obciążeniowy 3.9.1; od 3.10 — także synchronizacja samymi zmianami).
- * Każda zmiana stanu (nowa rewizja) unieważnia pamięć.
- */
-const viewCache = { rev: -1, today: "", map: new Map() };
-function viewEntry(userId) {
-  const rev = store.state.rev, today = store.today();
-  if (viewCache.rev !== rev || viewCache.today !== today) { R.applyRoles(store.state); viewCache.rev = rev; viewCache.today = today; viewCache.map.clear(); }
-  let v = viewCache.map.get(userId);
-  if (!v) { v = { proj: Service.project(store.state, { id: userId }), body: null, gz: null }; viewCache.map.set(userId, v); }
-  return v;
-}
-function stateView(userId) {
-  const v = viewEntry(userId);
-  if (v.body === null) v.body = JSON.stringify({ state: v.proj, today: viewCache.today, rev: viewCache.rev }).slice(1, -1);   // wnętrze obiektu — doklejane bez ponownej serializacji
-  return v;
-}
-/**
- * Synchronizacja samymi zmianami (3.10): przeglądarka podaje rewizję, którą ma (`since`); serwer odsyła rdzeń widoku
- * (kartoteki, konfiguracja — kilkanaście kB) i w kolekcjach tylko rekordy nowe / zmienione z ich pozycją w widoku
- * oraz identyfikatory usuniętych lub już niewidocznych. `n` — liczba rekordów kolekcji (kontrola po stronie klienta).
- * Brak historii zmian, zmiana kont / uprawnień / kolejności → null (pełny stan).
- */
-function deltaView(userId, since) {
-  if (!Number.isInteger(since) || since < 0) return null;
-  const ch = store.changesSince(since);
-  if (!ch) return null;
-  const v = viewEntry(userId), P = v.proj;
-  if (!P) return null;
-  const core = {}, colls = {};
-  for (const k of Object.keys(P)) if (!ROWS.includes(k)) core[k] = P[k];
-  for (const k of ROWS) {
-    const up = ch.up[k], del = ch.del[k];
-    if (!(up && up.size) && !(del && del.size)) continue;
-    const arr = P[k] || [], ins = [], seen = new Set();
-    if (up && up.size) for (let i = 0; i < arr.length; i++) { const id = String(arr[i].id); if (up.has(id)) { ins.push([i, arr[i]]); seen.add(id); } }
-    const gone = del ? [...del] : [];
-    if (up) for (const id of up) if (!seen.has(id)) gone.push(id);        // zmieniony, ale poza widokiem użytkownika
-    colls[k] = { up: ins, del: gone, n: arr.length };
-  }
-  return { body: JSON.stringify({ delta: { since, core, colls }, today: viewCache.today, rev: viewCache.rev }).slice(1, -1), gz: null };
-}
-/** Znacznik: obiekt odpowiedzi z gotowym fragmentem stanu (pełny widok albo same zmiany od `since`) — patrz send(). */
-const statePayload = (userId, since) => ({ [VIEW]: (since != null && deltaView(userId, since)) || stateView(userId) });
-const sinceOf = v => { const n = Number(v); return v !== undefined && v !== null && v !== "" && Number.isInteger(n) && n >= 0 ? n : null; };
-const VIEW = Symbol("stateView");
+/* widok stanu dla użytkownika (izolacja magazynów, pamięć na rewizję, synchronizacja zmianami) — server/http/state-view.mjs */
+const { statePayload } = createStateViews({ store, R, Service, ROWS });
 const metaOf = req => ({ ip: ipOf(req), ua: String(req.headers["user-agent"] || "").slice(0, 200) });
+// 3.16: moduł EUDR — pliki dokumentów i system informacyjny EUDR (TRACES); dane dostępowe wyłącznie z server.env
+const eudrRoutes = createEudrRoutes({ store, R, cfg, env, log, json, readRaw, readBody, broadcast, statePayload: (...a) => statePayload(...a), sinceOf, metaOf, SEC_HEADERS });
+// 3.18: wagi i kwity wagowe — łącznik miernika (RHEWA 82c: RS-232 / Ethernet), kamery numerów i ładunku; ustawienia wyłącznie z server.env
+const scaleRoutes = createScaleRoutes({ store, R, cfg, env, log, json, readRaw, readBody, broadcast, statePayload: (...a) => statePayload(...a), sinceOf, metaOf, SEC_HEADERS });
 /** Adres programu w linkach e-mail: APP_URL; bez niego — adres wyznaczony przez serwer (nigdy z nagłówka Host). */
 const appUrl = () => {
   if (env.APP_URL) return String(env.APP_URL).replace(/\/+$/, "");
   const ip = Object.values(networkInterfaces()).flat().find(n => n && n.family === "IPv4" && !n.internal);
   return `${tls ? "https" : "http"}://${cfg.host === "127.0.0.1" || !ip ? "localhost" : ip.address}:${cfg.port}`;
 };
-const mailHits = new Map();
-function mailLimited(key, max, minutes) {
-  const now = Date.now(), win = minutes * 60000, arr = (mailHits.get(key) || []).filter(x => now - x < win);
-  arr.push(now); mailHits.set(key, arr);
-  return arr.length > max;
-}
+const mailLimited = (key, max, minutes) => limiter.hit("mail:" + key, max, minutes);
 const whName = id => (R.byId(store.state.warehouses, id) || {}).name || "";
 
 /* ---------------- 3.13: konfiguracja poczty z programu (zapis w <dane>/server.env, bez restartu) ---------------- */
@@ -219,23 +224,6 @@ function mailSettings() {
   return { transport: mailCfg.transport, host: mailCfg.smtp.host, port: mailCfg.smtp.port, secure: mailCfg.smtp.secure, user: mailCfg.smtp.user, hasPass: !!mailCfg.smtp.pass,
     from: String(env.EMAIL_FROM || ""), replyTo: String(env.EMAIL_REPLY_TO || ""), appUrl: String(env.APP_URL || ""), appUrlEffective: appUrl(),
     envFile: join(cfg.dataDir, "server.env"), overridden: MAIL_KEYS.filter(k => process.env[k] !== undefined && process.env[k] !== "") };
-}
-/** Wartość dla pliku .env — w cudzysłowie, gdy zawiera spację, # albo cudzysłów (parser server.env zdejmuje cudzysłowy). */
-function envValue(v) {
-  const x = String(v == null ? "" : v);
-  if (/[\r\n]/.test(x)) return null;
-  if (!/[\s#"']/.test(x)) return x;
-  if (!x.includes('"')) return `"${x}"`;
-  if (!x.includes("'")) return `'${x}'`;
-  return null;
-}
-function setEnvLine(text, key, value) {
-  const re = new RegExp(`^[ \\t]*(?:#[ \\t]*)?${key}[ \\t]*=.*$`, "m");
-  const active = new RegExp(`^[ \\t]*${key}[ \\t]*=.*$`, "m");
-  const line = `${key}=${value}`;
-  if (active.test(text)) return text.replace(active, () => line);              // funkcja: „$” w haśle bez specjalnego znaczenia
-  if (re.test(text)) return text.replace(re, () => line);
-  return `${text.replace(/\s*$/, "")}\r\n${line}\r\n`;
 }
 function saveMailConfig(b) {
   const transport = ["smtp", "resend", "agentmail", "file"].includes(b.transport) ? b.transport : "smtp";
@@ -295,6 +283,17 @@ if (arg("--mail-setup")) {
   if (store.state) store.logMail("test", to, null, sent, mailCfg.transport);
   say(sent.ok ? `Zapisano konfigurację poczty. Wiadomość testowa wysłana na ${to}.` : `Zapisano konfigurację, ale wiadomość testowa nie wyszła: ${sent.error}${sent.hint ? "\n" + sent.hint : ""}`);
   store.close(); process.exit(sent.ok ? 0 : 3);
+}
+// PostgreSQL: jeden serwer zapisujący na bazę — druga instancja na tej samej bazie nie startuje
+// (każdy serwer trzyma stan w pamięci; dwa naraz nadpisywałyby sobie zmiany). SQLite: bez zmian.
+{
+  const lock = store.db.acquireWriterLock();
+  if (!lock.ok) {
+    log("ERROR", `Bazę ${store.db.describe()} obsługuje już inny serwer ResInvest ERP${lock.holder ? ` (${lock.holder})` : ""}. Ten serwer nie został uruchomiony.`);
+    store.close(); process.exit(2);
+  }
+  cfg.backup.background = true;                                    // udział sieciowy tylko w osobnym procesie
+  store.requeueInterrupted();
 }
 /** Wysyłka z szablonu + zapis w kolejce `outbox`. Komunikat dla użytkownika bez szczegółów technicznych. */
 async function mailTo(template, u, data, email) {
@@ -431,15 +430,19 @@ async function handleApi(req, res, url) {
   const sess = store.state ? store.session(sid) : null;
   const L = langOf(req, sess && sess.user);
   I18N.setLang(L);
+  // urządzenia przy wadze (łącznik miernika, kamera numerów) — uwierzytelnianie tokenem z server.env, bez sesji przeglądarki
+  if (path.startsWith("/api/scale/") && await scaleRoutes.device(req, res, path, method, url)) return;
   if (method !== "GET") {
     // ochrona przed CSRF: własny nagłówek (wymusza preflight dla obcych stron) + zgodność Origin
     if (req.headers["x-riw"] !== "1") return json(req, res, 403, { ok: false, error: t("Żądanie odrzucone (brak nagłówka aplikacji)") });
     const origin = req.headers.origin;
-    if (origin && origin !== `${tls ? "https" : "http"}://${req.headers.host}`) return json(req, res, 403, { ok: false, error: t("Żądanie odrzucone (inne pochodzenie)") });
+    if (origin && origin !== originOf(req)) return json(req, res, 403, { ok: false, error: t("Żądanie odrzucone (inne pochodzenie)") });
   }
-  if (path === "/api/health") return json(req, res, 200, { ok: true, app: "resinvest-erp", mode: "server", version: VERSION, setup: !store.hasAccounts(), integrity: store.integrity.ok, host: req.headers.host, selfRegistration: !!(store.state && store.state.config.allowSelfRegistration), mailReady: !mailInfo(mailCfg).problem && mailCfg.transport !== "file", companyDomains: store.state ? (store.state.config.companyDomains || []) : ((globalThis.RIW_CONFIG && globalThis.RIW_CONFIG.companyDomains) || []) });
+  if (path === "/api/health") return json(req, res, 200, { ok: true, app: "resinvest-erp", mode: "server", version: VERSION, db: store.db.dialect, setup: !store.hasAccounts(), integrity: store.integrity.ok, host: req.headers.host, selfRegistration: !!(store.state && store.state.config.allowSelfRegistration), mailReady: !mailInfo(mailCfg).problem && mailCfg.transport !== "file", companyDomains: store.state ? (store.state.config.companyDomains || []) : ((globalThis.RIW_CONFIG && globalThis.RIW_CONFIG.companyDomains) || []) });
   if (path === "/api/setup" && method === "POST") {
     if (store.hasAccounts()) return json(req, res, 409, { ok: false, error: t("Serwer jest już skonfigurowany") });
+    // pierwsza konfiguracja tylko z komputera serwera — inaczej konto administratora mógłby założyć dowolny komputer w sieci
+    if (!isLocal(req) && env.ALLOW_REMOTE_SETUP !== "1") { req.resume(); log("WARN", `Pierwsza konfiguracja odrzucona — próba z innego komputera (${ipOf(req)})`); return json(req, res, 403, { ok: false, code: "LOCAL_ONLY", error: t("Pierwszą konfigurację wykonaj na komputerze, na którym działa serwer (adres localhost, port {p}).", { p: cfg.port }) }); }
     const b = await readBody(req, 64 * 1024);                                    // 3.14: bez sesji — mały limit treści
     const r = store.setup(b);
     return json(req, res, r.ok ? 200 : 400, r);
@@ -449,11 +452,17 @@ async function handleApi(req, res, url) {
     if (rateLimited(ip)) return json(req, res, 429, { ok: false, code: "RATE", error: t("Zbyt wiele prób logowania z tego adresu. Spróbuj za kilka minut.") });
     const b = await readBody(req, 64 * 1024);
     if (!store.state) return json(req, res, 503, { ok: false, error: t("Serwer nie jest skonfigurowany") });
-    const r = store.login(b.login, b.password, ip);
+    // hasło startowe z instalatora jest znane — do czasu zmiany działa wyłącznie na komputerze serwera
+    const first = store.account("u_admin");
+    if (first && first.must_change && !isLocal(req) && env.ALLOW_REMOTE_SETUP !== "1" && cfg.initialAdmin && cfg.initialAdmin.password && b.password === cfg.initialAdmin.password && String(b.login || "").trim().toLowerCase() === String(cfg.initialAdmin.email || "").toLowerCase()) {
+      store.logLogin(String(b.login).trim().toLowerCase(), null, false, N_("hasło startowe — logowanie z innego komputera odrzucone"), ip);
+      return json(req, res, 401, { ok: false, code: "LOCAL_ONLY", error: t("Hasło startowe działa tylko na komputerze serwera. Zaloguj się tam pierwszy raz i ustaw własne hasło.") });
+    }
+    const r = store.login(b.login, b.password, ip, b.otp);
     if (!r.ok) return json(req, res, 401, r);
     const token = store.createSession(r.user.id, ip, req.headers["user-agent"]);
     log("INFO", `Logowanie: ${r.user.login} (${ip})`);
-    return json(req, res, 200, { ok: true, userId: r.user.id, mustChange: r.mustChange, user: { id: r.user.id, name: r.user.name, login: r.user.login, lang: r.user.lang, theme: r.user.theme } }, { "Set-Cookie": sessionCookie(token) });
+    return json(req, res, 200, { ok: true, userId: r.user.id, mustChange: r.mustChange, user: { id: r.user.id, name: r.user.name, login: r.user.login, lang: r.user.lang, theme: r.user.theme } }, { "Set-Cookie": sessionCookie(token, req) });
   }
   if (path === "/api/auth/register" && method === "POST") {
     const ip = ipOf(req);
@@ -549,21 +558,22 @@ async function handleApi(req, res, url) {
     else store.logLogin(em.email, u ? u.id : null, false, N_("reset hasła — bez wysyłki (brak aktywnego konta lub limit)"), ip);
     return json(req, res, 200, same);
   }
-  if (path === "/api/auth/logout" && method === "POST") { if (sid) store.dropSession(sid); if (sess) store.logLogin(sess.user.login, sess.userId, true, N_("wylogowanie"), ipOf(req)); return json(req, res, 200, { ok: true }, { "Set-Cookie": clearCookie }); }
+  if (path === "/api/auth/logout" && method === "POST") { if (sid) store.dropSession(sid); closeDeadClients(); if (sess) store.logLogin(sess.user.login, sess.userId, true, N_("wylogowanie"), ipOf(req)); return json(req, res, 200, { ok: true }, { "Set-Cookie": clearCookie(req) }); }
 
   /* ---- od tego miejsca wymagana sesja ---- */
   if (!sess && path === "/api/auth/me") return json(req, res, 200, { ok: false, code: "AUTH" });
-  if (!sess) return json(req, res, 401, { ok: false, code: "AUTH", error: t("Sesja wygasła — zaloguj się ponownie.") }, { "Set-Cookie": clearCookie });
+  if (!sess) return json(req, res, 401, { ok: false, code: "AUTH", error: t("Sesja wygasła — zaloguj się ponownie.") }, { "Set-Cookie": clearCookie(req) });
   const user = sess.user, acc = store.account(user.id);
   const must = acc && acc.must_change;
   if (path === "/api/auth/me") return json(req, res, 200, { ok: true, userId: user.id, mustChange: !!must, idleMinutes: cfg.session.idleMinutes, user: { id: user.id, name: user.name, login: user.login, lang: user.lang, theme: user.theme } });
   if (path === "/api/auth/password" && method === "POST") {
     const b = await readBody(req, 64 * 1024);
     if (!AuthLib || !store.account(user.id)) return json(req, res, 400, { ok: false, error: t("Nie znaleziono konta") });
-    if (!verifyPassword(b.old, store.account(user.id))) { store.logLogin(user.login, user.id, false, N_("zmiana hasła — błędne obecne hasło"), ipOf(req)); return json(req, res, 400, { ok: false, field: "old", error: t("Obecne hasło jest nieprawidłowe") }); }
+    if (limiter.count("pw:" + user.id, 15) >= cfg.security.maxFailed) return json(req, res, 429, { ok: false, code: "RATE", field: "old", error: t("Zbyt wiele błędnych prób. Spróbuj za {n} min.", { n: 15 }) });
+    if (!verifyPassword(b.old, store.account(user.id))) { limiter.hit("pw:" + user.id, cfg.security.maxFailed, 15); store.logLogin(user.login, user.id, false, N_("zmiana hasła — błędne obecne hasło"), ipOf(req)); return json(req, res, 400, { ok: false, field: "old", error: t("Obecne hasło jest nieprawidłowe") }); }
     const pe = AuthLib.passwordError(b.new, user.login); if (pe) return json(req, res, 400, { ok: false, field: "new", error: pe });
     if (verifyPassword(b.new, store.account(user.id))) return json(req, res, 400, { ok: false, field: "new", error: t("Nowe hasło musi być inne niż obecne") });
-    store.setPassword(user.id, b.new, false); store.dropUserSessions(user.id, sid); store.dropTokens(user.id, "reset");
+    store.setPassword(user.id, b.new, false); store.dropUserSessions(user.id, sid); store.dropTokens(user.id, "reset"); closeDeadClients();
     store.logLogin(user.login, user.id, true, N_("zmiana hasła"), ipOf(req));
     store.auditEvent({ entityId: user.id, opNo: user.login, code: "PASSWORD_CHANGED", act: R.Lx(N_("Zmiana własnego hasła: {l}"), { l: user.login }), before: null, after: null, source: N_("Moje konto") }, metaOf(req), user);
     await mailTo("passwordChanged", user, {});
@@ -571,13 +581,37 @@ async function handleApi(req, res, url) {
   }
   if (must) return json(req, res, 403, { ok: false, code: "MUST_CHANGE", error: t("Ustaw nowe hasło przed rozpoczęciem pracy") });
 
+  /* ---- logowanie dwuetapowe: własne konto ---- */
+  if (path === "/api/auth/2fa" && method === "GET") return json(req, res, 200, Object.assign({ ok: true }, store.twoFactor(user.id)));
+  if (path.startsWith("/api/auth/2fa/") && method === "POST") {
+    const b = await readBody(req, 64 * 1024), action = path.slice("/api/auth/2fa/".length), on = store.twoFactor(user.id).on;
+    if (limiter.count("pw:" + user.id, 15) >= cfg.security.maxFailed) return json(req, res, 429, { ok: false, code: "RATE", error: t("Zbyt wiele błędnych prób. Spróbuj za {n} min.", { n: 15 }) });
+    const wrong = (field, error) => { limiter.hit("pw:" + user.id, cfg.security.maxFailed, 15); return json(req, res, 400, { ok: false, field, error }); };
+    if (action !== "enable" && !verifyPassword(String(b.password || ""), store.account(user.id))) return wrong("password", t("Obecne hasło jest nieprawidłowe"));
+    const audit = (code, act) => store.auditEvent({ entityId: user.id, opNo: user.login, code, act: R.Lx(act, { l: user.login }), before: null, after: null, source: N_("Moje konto") }, metaOf(req), user);
+    if (action === "start" && !on) { const secret = store.startTwoFactor(user.id); return json(req, res, 200, { ok: true, secret, uri: otpUri(secret, user.login) }); }
+    if (action === "enable" && !on) {
+      const recovery = store.enableTwoFactor(user.id, b.code);
+      if (!recovery) return wrong("code", t("Nieprawidłowy kod. Sprawdź, czy telefon ma prawidłową godzinę."));
+      store.dropUserSessions(user.id, sid); closeDeadClients(); audit("TWO_FACTOR_ENABLED", N_("Włączenie logowania dwuetapowego: {l}"));
+      return json(req, res, 200, { ok: true, recovery });
+    }
+    if (action === "disable" && on) {
+      if (!store.checkSecondFactor(user.id, b.code)) return wrong("code", t("Nieprawidłowy kod. Wpisz aktualny kod z aplikacji albo kod zapasowy."));
+      store.saveTwoFactor(user.id, null); audit("TWO_FACTOR_DISABLED", N_("Wyłączenie logowania dwuetapowego: {l}"));
+      return json(req, res, 200, { ok: true });
+    }
+    return json(req, res, 409, { ok: false, error: t("Stan logowania dwuetapowego zmienił się — odśwież stronę.") });
+  }
   if (path === "/api/state" && method === "GET") return json(req, res, 200, Object.assign({ ok: true }, statePayload(user.id, sinceOf(url.searchParams.get("since")))));
   if (path === "/api/events" && method === "GET") {
     res.writeHead(200, Object.assign({ "Content-Type": "text/event-stream", "Cache-Control": "no-store", Connection: "keep-alive" }, SEC_HEADERS));
     res.write(`event: rev\ndata: ${JSON.stringify({ rev: store.state.rev })}\n\n`);
-    clients.add(res); req.on("close", () => clients.delete(res));
+    clients.set(res, { token: createHash("sha256").update(sid).digest("hex"), userId: user.id }); req.on("close", () => clients.delete(res));
     return;
   }
+  if (path.startsWith("/api/eudr/") && await eudrRoutes(req, res, path, method, url, user)) return;
+  if (path.startsWith("/api/scale/") && await scaleRoutes.handle(req, res, path, method, url, user)) return;
   /* ---- 3.14: skany dokumentów i zdjęcia operacji ---- */
   if (path === "/api/scans" && method === "POST") {
     R.applyRoles(store.state);
@@ -602,8 +636,7 @@ async function handleApi(req, res, url) {
     const changed = !!r.__changed; delete r.__changed; delete r.before;
     if (!r.ok) { try { unlinkSync(store.scanPath(rel)); } catch (e) { /* plik zostaje w kopii */ } return json(req, res, r.code === "FORBIDDEN" ? 403 : 400, { ok: false, error: r.error }); }
     if (changed) broadcast(store.state.rev, user.id);
-    // druga kopia w folderze firmy (udział) — w tle, bez czekania na VPN
-    if ((cfg.backup.copyTo || []).length) setImmediate(() => { for (const d of cfg.backup.copyTo) { try { const dst = join(d, "skany", rel); mkdirSync(dirname(dst), { recursive: true }); copyFileSync(store.scanPath(rel), dst); } catch (e) { log("WARN", `Kopia skanu w folderze firmy NIEUDANA (${d}): ${e.message}`); } } });
+    store.shareInBackground();                                     // druga kopia w folderze firmy — osobny proces, bez czekania na VPN
     // zmiany od rewizji przeglądarki (bez „haveRev” — bez stanu: przeglądarka dostanie zmiany przez SSE, serwer nie liczy pełnego widoku)
     const since = sinceOf(url.searchParams.get("haveRev"));
     return json(req, res, 200, Object.assign({ ok: true, scan: r.scan }, changed && since != null ? statePayload(user.id, since) : {}));
@@ -627,6 +660,11 @@ async function handleApi(req, res, url) {
     const b = await readBody(req);
     const cmd = String(b.cmd || ""), args = b.args || {};
     // 3.14: skan dołącza wyłącznie serwer po zapisaniu pliku (/api/scans) — nie z polecenia przeglądarki
+    // 3.16: plik dokumentu EUDR dołącza wyłącznie serwer po zapisaniu (/api/eudr/files); wyniki testów sieciowych zapisuje serwer
+    if (cmd === "eudr.doc.save" && args.file) return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: "Pliki dokumentów EUDR wysyła się przez /api/eudr/files" }, today: store.today() });
+    if (cmd === "eudr.tests.record") args.mode = "local";
+    // 3.18: ważenie na serwerze — masę z miernika i zdjęcia z kamer dołącza wyłącznie serwer (/api/scale/capture)
+    if (cmd === "weigh.first" || cmd === "weigh.second") return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Ważenie wykonuje się z ekranu Waga (odczyt z miernika przez serwer)") }, today: store.today() });
     if (cmd === "scan.attach") return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Skany dodaje się przez wysłanie pliku") }, today: store.today() });
     // nowe konto w trybie FIRMOWYM tylko przez zaproszenie (/api/users/invite) albo z hasłem tymczasowym (/api/users)
     if (cmd === "user.save" && !(args.rec && args.rec.id)) return json(req, res, 403, { ok: true, res: { ok: false, code: "FORBIDDEN", error: t("Nowe konto dodaje się przez zaproszenie e-mail") }, today: store.today() });
@@ -656,7 +694,7 @@ async function handleApi(req, res, url) {
       for (const u of store.state.users) {
         const a = store.account(u.id), tk = store.tokenInfo(u.id).find(x => x.kind === "invite");
         const invite = tk ? { sentAt: tk.createdAt, expiresAt: tk.expiresAt, used: !!tk.usedAt, expired: !tk.usedAt && Date.parse(tk.expiresAt) < Date.now() } : null;
-        out[u.id] = Object.assign(a ? { hasPassword: true, mustChange: !!a.must_change, failed: a.failed, lockedUntil: a.locked_until, lastLogin: a.last_login, changedAt: a.changed_at } : { hasPassword: false }, { invite });
+        out[u.id] = Object.assign(a ? { hasPassword: true, mustChange: !!a.must_change, failed: a.failed, lockedUntil: a.locked_until, lastLogin: a.last_login, changedAt: a.changed_at, twoFactor: store.twoFactor(u.id).on } : { hasPassword: false }, { invite });
       }
       return json(req, res, 200, { ok: true, accounts: out, mail: mailInfo(mailCfg) });
     }
@@ -710,6 +748,16 @@ async function handleApi(req, res, url) {
       store.setPassword(u.id, b.password, b.mustChange !== false); store.dropUserSessions(u.id); store.dropTokens(u.id, "reset");
       store.logLogin(u.login, u.id, true, N_("hasło ustawione przez administratora"), ipOf(req));
       store.auditEvent({ entityId: u.id, opNo: u.login, code: "PASSWORD_SET_BY_ADMIN", act: R.Lx(N_("Hasło tymczasowe ustawione przez administratora: {l}"), { l: u.login }), before: null, after: { zmianaWymagana: b.mustChange !== false }, source: N_("Administracja — użytkownicy") }, meta, user);
+      return json(req, res, 200, { ok: true });
+    }
+    /** Utrata telefonu i kodów zapasowych: administrator wyłącza drugi etap; użytkownik włącza go ponownie w Moim profilu. */
+    if (path === "/api/users/2fa-reset" && method === "POST") {
+      const u = R.byId(store.state.users, b.userId);
+      if (!u || !store.account(u.id)) return json(req, res, 404, { ok: false, error: t("Nie znaleziono konta") });
+      if (u.role === "admin" && user.role !== "admin") return json(req, res, 403, { ok: false, code: "FORBIDDEN", error: t("Nie masz uprawnień do wykonania tej operacji.") });
+      if (u.id === user.id) return json(req, res, 400, { ok: false, error: t("Własne logowanie dwuetapowe wyłącz w module Mój profil.") });
+      store.saveTwoFactor(u.id, null); store.dropUserSessions(u.id); closeDeadClients();
+      store.auditEvent({ entityId: u.id, opNo: u.login, code: "TWO_FACTOR_RESET", act: R.Lx(N_("Wyłączenie logowania dwuetapowego przez administratora: {l}"), { l: u.login }), before: null, after: null, source: N_("Administracja — użytkownicy") }, meta, user);
       return json(req, res, 200, { ok: true });
     }
     if (path === "/api/users/unlock" && method === "POST") {
@@ -802,6 +850,9 @@ async function handleApi(req, res, url) {
     if (!R.can(user, "data.backup")) return json(req, res, 403, { ok: false, error: t("Brak uprawnienia „{p}”", { p: "data.backup" }) });
     const f = store.backupPath(decodeURIComponent(path.slice("/api/backups/".length)));
     if (!f) return json(req, res, 404, { ok: false, error: t("Nie znaleziono") });
+    // plik zawiera całą bazę (także innych magazynów) — każde pobranie zostaje w audycie
+    store.auditEvent({ entity: "system", entityId: "backup", opNo: "—", event: "settings", code: "BACKUP_DOWNLOADED", act: R.Lx(N_("Pobranie kopii bazy: {f}"), { f: f.split(/[\\/]/).pop() }), before: null, after: null, source: N_("Administracja") }, metaOf(req), user);
+    broadcast(store.state.rev, user.id);
     res.writeHead(200, Object.assign({ "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${f.split(/[\\/]/).pop()}"`, "Content-Length": statSync(f).size }, SEC_HEADERS));
     return void createReadStream(f).pipe(res);
   }
@@ -838,10 +889,18 @@ async function handler(req, res) {
       return res.end(data);
     }
     if (url.pathname === "/favicon.ico") { res.writeHead(204); return res.end(); }
+    // 3.15: aplikacja na telefon (Android) do pobrania z serwera firmy — plik z instalatora ({app}\aplikacja) albo z budowy
+    if (req.method === "GET" && url.pathname === "/aplikacja/ResInvestERP_Android.apk") {
+      const apk = [join(ROOT, "aplikacja", "ResInvestERP_Android.apk"), join(ROOT, "installer", "Output", "ResInvestERP_Android.apk")].find(f => existsSync(f));
+      if (!apk) return send(req, res, 404, t("Aplikacja na telefon nie jest dołączona do tej instalacji."), "text/plain; charset=utf-8");
+      const st = statSync(apk);
+      res.writeHead(200, Object.assign({}, SEC_HEADERS, { "Content-Type": "application/vnd.android.package-archive", "Content-Length": st.size, "Content-Disposition": 'attachment; filename="ResInvestERP_Android.apk"', "Cache-Control": "no-cache" }));
+      return createReadStream(apk).pipe(res);
+    }
     send(req, res, 404, "Not found", "text/plain; charset=utf-8");
   } catch (e) {
     log("ERROR", `${req.method} ${url.pathname}: ${e.stack || e.message}`);
-    if (!res.headersSent) json(req, res, e.message === "too large" ? 413 : 500, { ok: false, error: t("Błąd serwera: {m}", { m: e.message }) });
+    if (!res.headersSent) json(req, res, e.message === "too large" ? 413 : e.code === "BAD_JSON" ? 400 : 500, { ok: false, error: t("Błąd serwera: {m}", { m: e.message }) });
   }
 }
 
@@ -868,13 +927,33 @@ if (!store.hasAccounts() && cfg.initialAdmin && cfg.initialAdmin.email) {
   const b = store.bootstrap(cfg.initialAdmin);
   if (!b.ok) log("ERROR", "Konto startowe administratora nie zostało utworzone: " + b.error);
 }
-const server = tls ? createHttps({ cert: readFileSync(cfg.tls.cert), key: readFileSync(cfg.tls.key) }, handler) : createHttp(handler);
-server.requestTimeout = 120000;
+const web = tls ? createHttps({ cert: readFileSync(cfg.tls.cert), key: readFileSync(cfg.tls.key), minVersion: "TLSv1.2" }, handler) : createHttp(handler);
+web.requestTimeout = 120000;
+/**
+ * HTTPS na tym samym porcie co dotychczas: połączenie zaczynające się jak TLS trafia do programu, zwykłe HTTP (stare
+ * zakładki, skróty http://…) dostaje przekierowanie na https://. Bez szyfrowania nie jest obsługiwane nic więcej.
+ */
+function tlsPort() {
+  const plain = createHttp((req, res) => { const h = String(req.headers.host || ""); res.writeHead(/^[A-Za-z0-9.:[\]-]+$/.test(h) ? 308 : 400, Object.assign({ Connection: "close" }, /^[A-Za-z0-9.:[\]-]+$/.test(h) ? { Location: `https://${h}${req.url}` } : {})); res.end(); });
+  plain.requestTimeout = 10000;
+  return createNet({ pauseOnConnect: false }, sock => {
+    sock.setTimeout(15000, () => sock.destroy());
+    sock.on("error", () => sock.destroy());
+    sock.once("data", first => {
+      sock.pause(); sock.setTimeout(0); sock.removeAllListeners("timeout");
+      sock.unshift(first);
+      (first[0] === 0x16 ? web : plain).emit("connection", sock);
+      process.nextTick(() => sock.resume());
+    });
+  });
+}
+const server = tls ? tlsPort() : web;
 server.listen(cfg.port, cfg.host, () => {
   try { programPage(); } catch (e) { log("WARN", "Program HTML: " + e.message); }   // przygotowanie pliku programu przed pierwszym otwarciem
   const proto = tls ? "https" : "http";
   const ips = Object.values(networkInterfaces()).flat().filter(n => n && n.family === "IPv4" && !n.internal).map(n => n.address);
   log("INFO", `ResInvest ERP Serwer ${VERSION} — ${proto}://localhost:${cfg.port}` + (cfg.host === "0.0.0.0" && ips.length ? ` · w sieci: ${ips.map(ip => `${proto}://${ip}:${cfg.port}`).join(", ")}` : ""));
+  log("INFO", `Baza danych: ${store.db.describe()}`);
   log("INFO", `Dane: ${cfg.dataDir} · kopie: ${cfg.backupDir}${cfg.backup.copyTo.length ? " + folder firmy: " + cfg.backup.copyTo.join("; ") : ""} · spójność: ${store.integrity.ok ? "OK" : store.integrity.notes.join("; ")}`);
   const mi = mailInfo(mailCfg);
   log("INFO", `Poczta: ${mi.transport}${mi.smtp ? ` ${mi.smtp.host}:${mi.smtp.port} (${mi.smtp.secure})` : ""}${mi.configured ? "" : ` (NIEPEŁNA KONFIGURACJA: ${mi.problem} — wysyłka nie zadziała)`} · nadawca: ${mi.from} · linki: ${appUrl()}${env.APP_URL ? "" : " (ustaw APP_URL)"}${mi.outDir ? " · wiadomości zapisywane w: " + mi.outDir : ""}${envFiles.length ? " · środowisko: " + envFiles.join(", ") : ""}`);
@@ -885,15 +964,16 @@ server.listen(cfg.port, cfg.host, () => {
   try { store.autoBackup(true); } catch (e) { log("ERROR", "Kopia przy starcie: " + e.message); }
 });
 const timers = [
-  setInterval(() => { try { store.autoBackup(false); store.purgeSessions(); } catch (e) { log("ERROR", "Kopia automatyczna: " + e.message); } }, 10 * 60000),
-  setInterval(() => { for (const c of clients) { try { c.write(": ping\n\n"); } catch (e) { clients.delete(c); } } }, 25000),
+  setInterval(() => { try { store.autoBackup(false); if (store.shareRetryAt && Date.now() > store.shareRetryAt) store.shareInBackground(); store.purgeSessions(); store.pruneLogs(); limiter.prune(); } catch (e) { log("ERROR", "Kopia automatyczna: " + e.message); } }, 10 * 60000),
+  setInterval(() => { closeDeadClients(); for (const c of clients.keys()) { try { c.write(": ping\n\n"); } catch (e) { clients.delete(c); } } }, 25000),
   // kolejka poczty: ponowienia według terminów (1 min, 5 min, 15 min, 1 h, 6 h)
   setInterval(() => { drainMail().catch(e => log("ERROR", "Kolejka poczty: " + e.message)); }, 5000)
 ];
 function shutdown(sig) {
   log("INFO", `Zatrzymywanie (${sig})…`);
   timers.forEach(clearInterval);
-  for (const c of clients) { try { c.end(); } catch (e) {} }
+  try { scaleRoutes.stop(); } catch (e) { /* łącznik wagi */ }
+  for (const c of clients.keys()) { try { c.end(); } catch (e) {} }
   server.close(() => { store.close(); process.exit(0); });
   setTimeout(() => { store.close(); process.exit(0); }, 3000).unref();
 }
@@ -911,3 +991,5 @@ server.on("error", e => {
 });
 process.on("SIGINT", () => shutdown("SIGINT"));
 process.on("SIGTERM", () => shutdown("SIGTERM"));
+// usługa Windows (installer/service/riw-service.c): zatrzymanie usługi zamyka wejście procesu → zwykłe, czyste zatrzymanie serwera
+if (process.env.RIW_SERVICE === "1") { process.stdin.on("end", () => shutdown("usługa Windows")); process.stdin.on("error", () => shutdown("usługa Windows")); process.stdin.resume(); }

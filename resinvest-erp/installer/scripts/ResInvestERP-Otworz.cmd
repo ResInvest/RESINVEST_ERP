@@ -6,7 +6,13 @@ setlocal
 set "TARGET=%~1"
 if "%TARGET%"=="" set "TARGET=http://localhost:8080/"
 set "PROFILE=%LOCALAPPDATA%\ResInvestERP\przegladarka"
-if not exist "%PROFILE%" mkdir "%PROFILE%" >/dev/null 2>&1
+if not exist "%PROFILE%" mkdir "%PROFILE%" >nul 2>&1
+rem po starcie komputera serwer moze potrzebowac chwili
+where curl >nul 2>&1 && for /l %%i in (1,1,60) do (
+  curl -s -o nul -m 2 "%TARGET%" && goto gotowe
+  ping -n 2 127.0.0.1 >nul
+)
+:gotowe
 set "BROWSER="
 for %%B in ("%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe") do (
   if not defined BROWSER if exist "%%~B" set "BROWSER=%%~B"

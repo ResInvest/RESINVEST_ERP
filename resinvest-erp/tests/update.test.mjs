@@ -74,3 +74,19 @@ test("baza z nowszej wersji programu: ostrzeżenie w dzienniku i kopia (powrót 
     s2.close();
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test("zmiana numeracji: baza z dawnej linii 3.18.0 (bez znacznika epoki) → 1.0.0 to aktualizacja, nie powrót do starszej wersji", () => {
+  const dir = mkdtempSync(join(tmpdir(), "riw-upd-"));
+  try {
+    const s1 = new Store(cfgOf(dir)); s1.bootstrap(INIT); s1.close();
+    const db = new DatabaseSync(join(dir, "resinvest.sqlite")); db.prepare("DELETE FROM meta WHERE key = 'version_epoch'").run(); db.close();
+    setVersion(dir, "3.18.0");
+    const logs = [];
+    const s2 = new Store(cfgOf(dir), (lvl, msg) => logs.push(`${lvl} ${msg}`));
+    assert.ok(!logs.some(l => l.startsWith("WARN")), "bez ostrzeżenia o nowszej wersji");
+    assert.ok(s2.updateBackup && s2.updateBackup.ok, "kopia przed aktualizacją");
+    assert.match(s2.updateBackup.name, /przed-aktualizacja-3_18_0\.sqlite$/);
+    assert.equal(s2.db.prepare("SELECT value FROM meta WHERE key = 'version_epoch'").get().value, "2");
+    s2.close();
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});

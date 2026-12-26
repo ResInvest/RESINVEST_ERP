@@ -5,11 +5,11 @@ Program jest przygotowany do wieloletniej rozbudowy. Każda nowa wersja to nowy 
 
 ## Jak wygląda aktualizacja
 
-1. Pobierz nowy instalator `ResInvestERP_Setup_<wersja>.exe` i uruchom go na komputerze z serwerem (jako administrator).
+1. Pobierz nowy instalator swojego wariantu (np. `ResInvestERP_SerwerFirma.exe`) i uruchom go na komputerze z serwerem (jako administrator).
    Odinstalowanie starej wersji nie jest potrzebne.
 2. Instalator rozpoznaje poprzednią wersję i przed podmianą plików:
-   - zatrzymuje uruchomiony serwer (okno „ResInvest ERP Serwer”),
-   - robi kopię bazy danych do `C:\ProgramData\ResInvestERP\backups` (poleceniem starej wersji),
+   - zatrzymuje serwer (usługę `ResInvestERP`; w starszych wersjach okno serwera),
+   - robi kopię bazy danych do `C:\ProgramData\ResInvestERP\backups` (poleceniem starej wersji); gdy kopia się nie uda, pyta, czy przerwać,
    - **blokuje instalację starszej wersji** na nowszej (zabezpieczenie danych).
 3. Podmieniane są tylko pliki programu w `C:\Program Files\ResInvest ERP`. Nigdy nie są nadpisywane:
    - `C:\ProgramData\ResInvestERP` — baza `resinvest.sqlite`, kopie, dzienniki, wiadomości,
@@ -26,6 +26,10 @@ wierszu z sumą kontrolną). Trwa to chwilę (2 lata pracy, 3000 operacji ≈ 1,
 a kopia „przed-aktualizacja-3_9_x” powstaje wcześniej. Powrót do 3.9.x — tylko z tej kopii (punkt niżej).
 
 Kopie „przed-aktualizacja” nie są usuwane automatycznie (czyszczone są tylko kopie dzienne starsze niż `backup.keepDays`).
+
+**Aktualizacja do 1.0.0 z PostgreSQL 17 i usługami:** strona „Baza danych” proponuje PostgreSQL 17 na tym komputerze.
+Dane z SQLite są przenoszone z kontrolą każdej tabeli, a plik `resinvest.sqlite` zostaje jako punkt powrotu. Serwer pracujący już
+na PostgreSQL zostaje na swojej bazie. Dawny skrót autostartu jest zastępowany usługą Windows.
 
 ## Poprawki („łatki”) i nowe funkcje
 
@@ -50,7 +54,7 @@ Dlaczego rozbudowa jest bezpieczna:
 ## Powrót do poprzedniej wersji (gdyby nowa sprawiała problem)
 
 1. Zatrzymaj serwer.
-2. Przywróć kopię sprzed aktualizacji. W menu Start / konsoli w katalogu programu:
+2. Przywróć kopię sprzed aktualizacji: menu Start → przywracanie kopii, albo w konsoli w katalogu programu:
    ```bat
    runtime\node.exe server\riw-server.mjs --data "%ProgramData%\ResInvestERP" --restore "%ProgramData%\ResInvestERP\backups\resinvest-<data>-przed-aktualizacja-<wersja>.sqlite"
    ```

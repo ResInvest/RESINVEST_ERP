@@ -1,4 +1,12 @@
-# ResInvest ERP 3.14 (3.14.0)
+# ResInvest ERP 1.0.0
+
+> **Wersja 1.0.0:** Node.js 24 i PostgreSQL 17 w instalatorze, serwer i baza jako **usługi Windows** (start razem
+> z systemem), logowanie dwuetapowe, HTTPS jednym poleceniem, szyfrowane kopie poza serwerem.
+>
+> Wersja 3.15.0 przenosi tryb firmowy na **PostgreSQL** — centralną bazę dla wielu użytkowników, dużej historii operacji,
+> rejestrów i dokumentów. Instalator ma nową stronę **Baza danych**: tworzy konto i bazę programu, a przy aktualizacji
+> przenosi dotychczasowe dane z SQLite z kontrolą zgodności każdej tabeli. Silnik, operacje, rejestry, poczta i interfejs
+> działają **bez zmian**. SQLite pozostaje jako tryb awaryjny i punkt powrotu. Szczegóły: [docs/POSTGRESQL.md](docs/POSTGRESQL.md).
 
 *Program stworzony przez Roesner Mateusz dla ResInvest Commodities.*
 
@@ -39,12 +47,189 @@ Jeden interfejs — plik **`ResInvest_ERP.html`** — działa w dwóch trybach:
 
 | Tryb | Dla kogo | Dane | Logowanie |
 |---|---|---|---|
-| **Serwer — FIRMOWY** (zalecany do pracy) | wiele stanowisk w sieci firmy, także telefon / tablet | baza **SQLite** na serwerze (transakcje, dziennik zmian z łańcuchem skrótów SHA-256, kopie codzienne) | konta na serwerze, hasła **scrypt**, sesja w ciasteczku HttpOnly, blokada po 5 próbach |
+| **Serwer — FIRMOWY** (zalecany do pracy) | wiele stanowisk w sieci firmy, także telefon / tablet | baza **PostgreSQL** (od 3.15; awaryjnie SQLite) na serwerze (transakcje, dziennik zmian z łańcuchem skrótów SHA-256, kopie codzienne) | konta na serwerze, hasła **scrypt**, sesja w ciasteczku HttpOnly, blokada po 5 próbach |
 | **Lokalny — OFFLINE** | jedno stanowisko, szkolenie, pokaz | przeglądarka (`localStorage`), kopia JSON na żądanie | konta lokalne, hasła **PBKDF2-SHA256**, wylogowanie po bezczynności |
 
 Program nie korzysta z bibliotek zewnętrznych pobieranych z sieci (CDN) — wszystko jest w pliku HTML
 (dołączony dekoder kodów QR jsQR 1.4.0, licencja Apache-2.0: `app/vendor/jsQR.LICENSE`). Internet jest potrzebny tylko
 serwerowi do wysyłki e-maili (Resend); bez poczty zaproszenia zapisują się jako pliki `.eml`.
+
+## Nowe w 1.0.0
+
+**Pierwsze wydanie produkcyjne — nowa numeracja.** Program zawiera wszystkie funkcje linii rozwojowej 3.x (ostatnia: 3.18.0);
+od tej wersji numer to **1.0.0** (stopka, okno „O programie”, instalatory, serwer, aplikacja na telefon).
+- Aktualizacja w miejscu bez utraty danych: instalator i serwer rozpoznają bazę z dawnej linii 3.x (znacznik epoki numeracji
+  w rejestrze Windows i w bazie) — nie traktują 1.0.0 jako „starszej” wersji, przed aktualizacją robią kopię
+  `przed-aktualizacja-3_18_0`. Aplikacja Android ma rosnący `versionCode` (100000 + wersja).
+- **Raport grupy RiC PL** (menu **Raport grupy RiC PL**) w układzie wzoru „CEE delivery system”: arkusz `DATA`
+  (81 kolumn A–CC, sekcje PURCHASE / PRODUCTION / SALES w kolorach wzoru, „OPTIONAL FIELD”, zablokowany nagłówek
+  i kolumna A), arkusz `DANE (PL)` z polskimi nagłówkami i `Podsumowanie` wg przypadków. Przypadki 1–20, 26–28 jak we wzorze
+  (zakup materiału, skup leśny ze zrębkowaniem własnym / obcym i transportem własnym / obcym, sprzedaż bezpośrednia,
+  zrębkowanie ze stanu, MM zrębki i towaru, zakup i sprzedaż towaru, inwentaryzacja, sprzedaż materiału) oraz 29–30
+  (sprzedaż własnej zrębki ze stanu — poza wzorem). Centra kosztów: Brąszewice 5001, Zabrze 5002, Trzcianka 5003,
+  Rokitki 5004, centrala 5000. Filtry: okres, magazyn, przypadek; układ skrócony / pełny; XLSX, druk, PDF, e-mail.
+- **Skany PZ / WZ / MM / kwitów**: przycisk **Drukuj** przy każdym skanie i **Drukuj wszystkie skany** dokumentu.
+- **Wydruki**: planer zakupów (tydzień), rejestry dokumentów, stany magazynowe (wszystkie dostępne magazyny),
+  raporty floty — obok istniejących wydruków kwitu produkcji, raportów, zamówień i zleceń.
+- **Wersja demonstracyjna** (`ResInvest_ERP_Demo2.html`): bogata baza z ostatnich 3 miesięcy — magazyny
+  **RiC Zabrze, RiC Brąszewice, RiC Rokitki, RiC Trzcianka**, ok. 400 dokumentów (zakupy, produkcja, sprzedaż, MM, korekty,
+  anulowania), ok. 300 skanów PZ / WZ / MM / kwitów (obrazy generowane, oznaczone „DOKUMENT DEMONSTRACYJNY”),
+  plany, zamówienia, ważenia. Dane wersji demonstracyjnej w osobnej przestrzeni przeglądarki (`riw.demo2v1.*`).
+- Bezpieczeństwo: import kopii zapasowej i przywrócenie danych przykładowych **nie kasują wcześniejszej historii audytowej**
+  (wpisy są scalane); dziennik zmian serwera z łańcuchem skrótów bez zmian.
+- Testy: `tests/cee100.test.mjs` (8), `tests/e2e315demo2.cjs` (19), `tools/pentest.mjs` — automatyczny test bezpieczeństwa
+  serwera (64 kontrole), testy obciążeniowe — wyniki w [`docs/TESTY_1.0.0.md`](docs/TESTY_1.0.0.md).
+
+**Środowisko, uruchamianie i bezpieczeństwo danych**
+- **Node.js 24 LTS** (24.24.0) i **PostgreSQL 17** (17.12) w instalatorze, sprawdzane sumami SHA-256. Strona „Baza danych”:
+  PostgreSQL 17 na tym komputerze (domyślnie, bez pytań o hasła), istniejący serwer firmy albo SQLite. Dane z SQLite są
+  przenoszone z kontrolą każdej tabeli; przy błędzie program zostaje na dotychczasowej bazie.
+- **Usługi Windows** `ResInvestERP` i `ResInvestERP-DB`: start razem z systemem bez logowania, ponowne uruchomienie po awarii,
+  czyste zatrzymanie, konta bez uprawnień administratora. Zastępują skrót przy logowaniu (`installer/service/riw-service.c`).
+- **Logowanie dwuetapowe (2FA)**: *Mój profil*, kod QR do aplikacji w telefonie, kody zapasowe. Utrata telefonu: administrator
+  wyłącza 2FA w *Użytkownicy* albo `--reset-2fa <login>` na serwerze.
+- **HTTPS jednym poleceniem** (menu Start), własny certyfikat (`TLS_CERT` / `TLS_KEY`) albo proxy (`TRUSTED_PROXIES`).
+- **Kopie**: każda kopia bazy jest po zapisie sprawdzana; druga kopia poza serwerem może być szyfrowana AES-256-GCM
+  (`BACKUP_KEY`); niedostępny udział nie wstrzymuje serwera (ponowienie co 2 godziny); przywracanie z menu Start.
+- Hasło startowe i pierwsza konfiguracja działają tylko na komputerze serwera. Pobranie kopii bazy jest zapisywane w audycie.
+  Folder danych jest dostępny tylko dla administratorów i konta usługi. Stare dzienniki są usuwane automatycznie.
+- Niepoprawne żądanie JSON zwraca błąd 400 (było 500). Program osadzony w ramce innej strony nie przejmuje kursora.
+- Testy: `tests/security100.test.mjs`, `tests/pg-local.test.mjs`, `tests/e2e100security.cjs`; wyniki w
+  [`docs/TESTY_1.0.0.md`](docs/TESTY_1.0.0.md). Wymagany Windows 10 / Server 2016 lub nowszy, 64-bit.
+
+## Nowe w 3.18.0
+
+**Waga i kwity wagowe** — menu **Waga i kwity wagowe** ([`docs/WAGA.md`](docs/WAGA.md)).
+- Stanowisko wagowe: masa na żywo z miernika wagi najazdowej **RHEWA 82c** (82comfort, 82c-2) ze stanem spoczynku / ruchu / braku połączenia, podgląd z **kamery numerów rejestracyjnych** (z odczytanym numerem) i **kamery ładunku z góry**.
+- Kwit wagowy `KW/0001/12/2026`: pierwsze i drugie ważenie (przyjęcie / wydanie), brutto / tara / netto, pojazdy na placu, ważenie jednorazowe z tarą z pamięci, zdjęcia z obu kamer zapisane w chwili ważenia w folderze skanów (z kopią).
+- **Dokument PZ / WZ z kwitu** — formularz operacji z kontrahentem, towarem i tonażem z wagi; po zatwierdzeniu kwit wiąże się z dokumentem. Wydruk kwitu na papierze firmowym, rejestr z filtrami, eksport do Excela.
+- Bezpieczeństwo: masa z wagi tylko z serwera (stabilna i świeża, ten sam wydruk miernika nie posłuży dwa razy); wpis ręczny tylko z uprawnieniem `weigh.manual` i powodem; kwitów się nie usuwa (anulowanie z powodem); hasła kamer i tokeny wyłącznie w `server.env`.
+- Połączenie z miernikiem bez dodatkowych bibliotek: karta Ethernet miernika / konwerter RS-232 → Ethernet, port COM serwera albo **łącznik przy wadze** (`ResInvestERP-LacznikWagi.cmd`); formaty: kwit miernika, telegram ciągły, wyrażenie regularne dla bloku danych ustawionego przez serwis RHEWA; okno **Diagnostyka miernika** z ostatnimi telegramami. Symulator do szkoleń (odczyty oznaczone).
+- Ekran wagi przetłumaczony na czeski i angielski (wydruk kwitu po polsku, jak pozostałe dokumenty firmowe).
+- Uprawnienia `weigh.run` (Magazynier, Kierownik) i `weigh.manual` (Kierownik); dane w bazie serwera (kolekcja `weighings`).
+- Testy: `tests/weigh318.test.mjs` (10), `tests/weigh-server318.test.mjs` (4, atrapa miernika TCP i kamer), `tests/e2e318weigh.cjs` (24). Działanie z prawdziwym miernikiem i kamerami wymaga sprawdzenia na miejscu po ustaleniu formatu danych z serwisem RHEWA.
+
+## Nowe w 3.17.0
+
+**Generator dokumentów na papierze firmowym** — menu **Generator dokumentów** ([`docs/ZAMOWIENIA.md`](docs/ZAMOWIENIA.md)).
+- Domyślny papier firmowy **ResInvest Commodities PL S.A.** (nagłówek obrazkowy i stopka z danymi spółki z szablonu Word, na każdej stronie); układy dokumentów odwzorowane z wzorów firmy: **zamówienie** (tabela „pole — wartość”, szkic jako „ZAMÓWIENIE — PROJEKT” ze znakiem wodnym) i **zlecenie** (sekcje w ramkach), a także tabela pozycji z VAT.
+- **Dokumenty WZ i PZ** z ewidencji magazynowej na papierze firmowym (z cenami lub bez, z kursami transportu i podpisami).
+- Prezentacja programu (PL / CS / EN): [`docs/PREZENTACJA.md`](docs/PREZENTACJA.md), [`docs/PREZENTACJA_cs.md`](docs/PREZENTACJA_cs.md), [`docs/PREZENTACJA_en.md`](docs/PREZENTACJA_en.md).
+- Zamówienia zakupu (ZAM) i zlecenia usług (ZLC: transport, rąbanie, usługi leśne, własne) z 5 szablonów wbudowanych i szablonów firmy (dodawanie, kopia, edycja).
+- Kontrahent z kartoteki albo nowy — z opcją dopisania do kartoteki (kontrola NIP i duplikatów); pozycje z ceną netto i VAT, sumy na żywo, kwota brutto słownie.
+- Wydruk A4 na **papierze firmowym** (logo, dane firmy, kolor, stopka, osoba podpisująca) albo „Zapisz jako PDF”; PDF programu; **puste formularze** zamówienia / zlecenia do wypełnienia ręcznie i czysty papier firmowy.
+- Szkic na podstawie dokumentu zakupu, planu zakupów dnia albo kopii; statusy (wystawione → wysłane → potwierdzone → w realizacji → zrealizowane), zmiana po wysłaniu tylko z powodem (nowa wersja), anulowanie z powodem, realizacja z powiązanych dokumentów zakupu (PZ), eksport do Excela, pełna historia.
+- Uprawnienie `orders.edit` (domyślnie Kierownik); dane w bazie serwera (kolekcja `orders`).
+- **Dyktowanie głosem** — analiza i plan wdrożenia etapami: [`docs/DYKTOWANIE.md`](docs/DYKTOWANIE.md).
+- Testy: `tests/orders317.test.mjs` (9), `tests/orders-server317.test.mjs` (1), `tests/e2e317orders.cjs` (23).
+
+## Nowe w 3.16.0
+
+**Moduł EUDR — drewno surowe / TRACES** (rozporządzenie (UE) 2023/1115 zmienione rozporządzeniem (UE) 2025/2650) — menu **EUDR → EUDR — drewno surowe**. Szczegóły: [`docs/EUDR.md`](docs/EUDR.md).
+- **Pulpit EUDR**: partie, dostawcy, kompletne, braki, do weryfikacji, dopuszczone, aktywne DDS, partie z numerem referencyjnym; alerty i ostatnie operacje; kolory: zielony — kompletna i zweryfikowana, żółty — oczekuje, czerwony — braki / niezgodność, szary — archiwum.
+- **Rejestr drewna**: partia z dokumentu przyjęcia (PZ) bez ponownego wpisywania, gatunek (nazwa polska i łacińska), kod CN, m³ / t, okres i miejsce pozyskania, pochodzenie (nadleśnictwo / właściciel, działka, GPS, polygon GIS, klasyfikacja kraju); powiązania z MM, produkcją i WZ, podział, łączenie i przetwarzanie z zachowaniem pochodzenia; partie się archiwizuje, nie kasuje.
+- **Obowiązki zależne od roli firmy w transakcji** (operator / pierwszy podmiot niższego szczebla / handlowiec), kodu CN i daty stosowania (30.12.2026 / 30.06.2027). Brak numeru DDS dostawcy nie blokuje automatycznie dostawy — blokada wydania dotyczy partii, za które firma odpowiada jako operator, po dacie stosowania (tryb „ostrzegaj” w Administracji). Reguły prawne są wersjonowane i zmieniane w Administracji bez przebudowy programu.
+- **Dokumentacja**: 16 rodzajów dokumentów, pliki PDF / JPG / PNG / GeoJSON / XML (typ rozpoznawany po treści, treść aktywna odrzucana), podgląd, pobieranie, zastąpienie pliku nową wersją, sprawdzenie przez kontrolera; pliki na serwerze w folderze skanów z kopią w `backups/skany`.
+- **Należyta staranność**: etap 1 (art. 9), ocena ryzyka (art. 10), ograniczanie ryzyka (art. 11); dopuszczenie partii wyłącznie decyzją Osoby odpowiedzialnej z uzasadnieniem i potwierdzeniem osobistego sprawdzenia — nigdy automatycznie.
+- **EUDR TRACES**: rejestr DDS / numerów referencyjnych i weryfikacyjnych rozdzielony na **ACCEPTANCE** i **PRODUCTION**, przycisk „OTWÓRZ OFICJALNY SYSTEM EUDR TRACES”, zestaw danych JSON / GeoJSON / XML (SubmitDdsRequest V4), kontrolowany proces w 6 krokach; na serwerze firmy — klient SOAP V4 z WS-Security (UsernameToken PasswordDigest, WebServiceClientId), złożenie DDS i odczyt statusu. Dane dostępowe tylko w `server.env` serwera (`EUDR_ACC_*`, `EUDR_PROD_*`).
+- **Tryb pracy**: pomarańczowy pasek „TRYB TESTOWY – DANE NIE MAJĄ MOCY PRAWNEJ” (domyślnie) albo czerwony „TRYB PRODUKCYJNY – OPERACJE MOGĄ WYWOŁYWAĆ SKUTKI PRAWNE”; przełączenie tylko przez Administratora EUDR po wpisaniu PRODUKCJA. Numery testowe i symulowane (SYM-…) nie przechodzą do ewidencji produkcyjnej.
+- **Centrum testów EUDR**: 10 testów (konfiguracja, adres, dane dostępowe, WS-Security, zegar, Echo, GeoJSON, kompletność DDS, rozdzielenie środowisk, odczyt DDS), historia, ponowienie nieudanych, raport PDF. Tryb bez serwera nie udaje połączenia z Komisją Europejską.
+- **Audyt** (13 obszarów, raport PDF; wynik procentowy to wskaźnik wewnętrzny, nie certyfikat), **Szkolenia** (5 modułów, test wiedzy, 4 ćwiczenia na danych fikcyjnych, wewnętrzne potwierdzenie — nie certyfikat Komisji), **Instrukcje** (11), **Raporty** (9, PDF i Excel), **Historia zmian**, **Administracja** (profil firmy, kody CN produktów, reguły, role EUDR: Administrator EUDR, Osoba odpowiedzialna, Magazynier, Kontroler dokumentacji, Podgląd).
+- Dane w bazie serwera (SQLite / PostgreSQL) w 7 nowych kolekcjach wierszy, ta sama transakcja i dziennik (łańcuch SHA-256) co reszta programu. Dane przykładowe i demonstracyjne EUDR są fikcyjne i oznaczone.
+- Testy: `tests/eudr316.test.mjs` (silnik, 14), `tests/eudr-server316.test.mjs` (serwer i klient SOAP na lokalnej atrapie usługi, 4), `tests/e2e316eudr.cjs` (przeglądarka, 30).
+
+## Nowe w 3.15.0
+
+**Baza danych PostgreSQL (tryb firmowy)**
+- Serwer pracuje na centralnej bazie **PostgreSQL 14+** (`DB_DRIVER=postgres` w `server.env`). Silnik programu, operacje,
+  rejestry, numeracja dokumentów, korekty, inwentaryzacja, raporty, poczta, uprawnienia i API — bez zmian.
+- **Instalator → strona „Baza danych”**: adres serwera PostgreSQL, konto i baza programu. Z hasłem administratora
+  PostgreSQL instalator sam tworzy konto programu (bez uprawnień administratora) i bazę; hasło administratora nie jest zapisywane.
+- **Aktualizacja = migracja danych**: kopia bazy przed aktualizacją, przeniesienie wszystkich tabel do PostgreSQL w jednej
+  transakcji, porównanie każdej tabeli (liczba wierszy i SHA-256) przed zatwierdzeniem, kontrola rdzeniem serwera
+  (rewizja, stan, łańcuch dziennika). Plik SQLite pozostaje nietknięty jako punkt powrotu. Błąd = serwer zostaje na SQLite.
+- Ochrona danych przy pracy wielu użytkowników: jeden serwer zapisujący na bazę, kontrola rewizji przy każdym zapisie,
+  ponowne połączenie po restarcie bazy, rozstrzyganie zapisu przerwanego zerwaniem połączenia.
+- Kopie zapasowe bez zmian w obsłudze (codziennie, przy starcie, ręcznie, folder firmy); kopia z PostgreSQL to spójny plik
+  `.sqlite` w formacie serwera. `--restore` działa dla obu silników. Skany dokumentów — jak dotąd w `<dane>\skany`.
+- Narzędzie `ResInvestERP-Migracja.cmd` (`plan` / `migrate --confirm` / `verify` / `rollback`) — migracja ręczna,
+  kontrola zgodności i powrót do SQLite z danymi wprowadzonymi w PostgreSQL.
+- Pierwsza zależność npm: sterownik `pg` (dołączany przez instalator). Tryb SQLite działa bez niej.
+- Licencja: `LICENSE` — licencja niewyłączna (pola eksploatacji, wersja 3.15).
+
+**Stany początkowe magazynów (edytor)**
+- Nowy ekran **Kartoteki → Stany początkowe** (także z ekranów Magazyny i Administracja): administrator wpisuje stan każdego
+  produktu w RiC Zabrze, RiC Brąszewice i RiC Rokitki przy przenoszeniu danych z dotychczasowego systemu albo ze spisu.
+- Zapis tworzy dokument **Bilans otwarcia** (ta sama numeracja i księga co dotychczas) z samymi różnicami — poprawka nie
+  kasuje historii. Kontrola: data nie w przyszłości i nie w zamkniętym okresie, brak stanów ujemnych, audyt „przed → po”.
+- Uprawnienie „Magazyny — dodawanie i edycja” (Administrator); pozostałe role — podgląd.
+
+**Trzy wersje programu**
+- **Firmowa** — `ResInvestERP_SerwerFirma.exe` (konta @resinvest.group, poczta Microsoft 365),
+- **Bez ograniczeń** — `ResInvestERP_SerwerNoLimit.exe` (dowolna domena e-mail),
+- **Demonstracyjna** — `ResInvest_ERP_Demo.html` (`npm run build:demo`): jeden plik, bez instalacji i bez serwera;
+  dane przykładowe, konta demonstracyjne (hasło `demo1234`), pasek „Wersja demonstracyjna” z listą „Co sprawdzić”
+  (WZ i PDF, skany, motywy, MM, korekty, raporty, stany początkowe). Dane zapisuje w osobnej przestrzeni przeglądarki —
+  nie miesza się z danymi trybu lokalnego. Wariant Gmail (`ResInvestERP_GoogleSerwer.exe`) pozostaje bez zmian.
+
+**Operacje wg okresu** — rejestr operacji jak „Kwit produkcji dnia”: **Dzień / Tydzień / Miesiąc / Rok / Cały okres**,
+przewijanie ← → i „Dziś”; w tygodniu i miesiącu nagłówki dni, w roku i całym okresie nagłówki miesięcy (liczba operacji
+i wartość). Domyślnie bieżący miesiąc — ekran otwiera się szybko także przy kilkuletniej historii.
+
+**Aplikacja na telefon (Android)** — `ResInvestERP_Android.apk` (`npm run build:android`, kod: `mobile/android/`)
+- ten sam program co na komputerze; tryby: **Serwer firmy** (adres sprawdzany przed zapisem), **Bez serwera** (dane w telefonie),
+  **Wersja demonstracyjna**; zmiana: menu użytkownika → „Aplikacja — adres serwera”,
+- skany z aparatu i z plików, kody QR aparatem, PDF / CSV / XLSX / kopie zapisywane w „Pobrane/ResInvest ERP”,
+  drukowanie systemowe Androida (drukarka albo „Zapisz jako PDF”),
+- instalacja: plik APK z serwera firmy — `http://<serwer>:8080/aplikacja/ResInvestERP_Android.apk` (na ekranie logowania
+  w przeglądarce telefonu z Androidem: „Aplikacja na telefon (Android)”) — w telefonie zezwól na instalację z tego źródła,
+- Android 8.0 lub nowszy; iPhone: Safari → Udostępnij → „Do ekranu początkowego” (ikona RiC, pełny ekran),
+- aktualizacje APK muszą być podpisane tym samym kluczem (`mobile/android/keystore/` — przechowywać w kopii firmy).
+
+**Plan placu, pryzmy i terminarz pociągów** (menu „Plac i kolej”, kod: `app/src/yardplan.js`, `yardplan-view.js`)
+- **Plan placu** — mapa 2D (metry, widok z góry): pryzmy i infrastruktura (tory, miejsce załadunku, drogi, szlaban, waga,
+  kontenery, punkty poboru próbek, tablica, ogrodzenie). „Edytuj układ”: przeciąganie, narożniki zmieniają wymiary, kółko
+  obraca; zoom i przesuwanie widoku. „Układ wzorcowy placu” wstawia infrastrukturę na pusty plac.
+- **Pryzma = podział stanu z księgi** (magazyn + produkt): suma pryzm nie może przekroczyć stanu ewidencyjnego; ekran pokazuje
+  stan w ewidencji, w pryzmach i poza pryzmami. Szczegóły pryzmy: MP, m³ (1 m³ = 4 MP), masa wg przeliczników ERP,
+  wymiary i objętość geometryczna wg kształtu (trójkąt, trapez, kopuła, stożek, boks), dostawca, PZ, wilgotność, status.
+- **Kolory liczone z terminarza**: zielona — najbliższy pociąg, pomarańczowa — kolejny, niebieska — dostępna, czerwona —
+  zablokowana, szara — wyłączona. Kolejność: rezerwacje zatwierdzonych planów → przypisania ręczne → pryzmy najbliżej
+  miejsca załadunku. Ta sama ilość nigdy nie trafia do dwóch pociągów; brak zrębki = komunikat o niedoborze.
+- **Terminarz pociągów** — kalendarz, lista, tabela, panel najbliższego pociągu; 8 statusów; po zapisie pociągu od razu
+  wynik przydziału (pryzmy, niedobór).
+- **Symulacja załadunku** — warianty A (najkrótsza trasa), B (najmniej pryzm), C (najkrótszy czas), D (ręczny); kalkulator:
+  MP, m³, t, wagony, cykle ładowarki, czas — **szacunkowo**, z parametrów do zmiany (łyżka, napełnienie, cykl, prędkość);
+  mapa z kolejnością i trasą; porównanie wariantów; druk i PDF. Symulacja nie zmienia stanów.
+- **Zatwierdzenie = rezerwacja** (kontrola w tej samej transakcji bazy co zapis), cofnięcie zwalnia; przekazanie operatorowi.
+- **Realizacja** — start, pobrane ilości z pryzm, wagony, wstrzymanie / wznowienie, porównanie plan ↔ wykonanie;
+  **zakończenie wystawia zwykły dokument WZ** (cena, tonaż z ważenia) i dopiero wtedy zmniejsza stan księgi i pryzmy.
+- **Panel operatora** (telefon): pociąg, aktualna pryzma i ilość do pobrania, kolejne pryzmy, postęp w %.
+- Uprawnienia: „Plan placu — pryzmy i infrastruktura”, „Terminarz pociągów — planowanie i zatwierdzanie”, „Załadunek
+  pociągu — symulacja i realizacja” (kierownik: wszystkie; magazynier: plac i załadunek). Każda zmiana w dzienniku audytu.
+- Dane w głównej bazie serwera (SQLite / PostgreSQL) — kolekcje `yard`, `trains`, `loadPlans` zapisywane wierszami;
+  w wersji demonstracyjnej i trybie bez serwera — jak pozostałe dane, w przeglądarce.
+
+**Wersja demonstracyjna 2** — `ResInvest_ERP_Demo2.html` (`npm run build:demo2`), dane przykładowe jak w wersji demo,
+osobna przestrzeń przeglądarki (`riw.demo2.*`):
+- **ekran startowy = sama grafika** (`app/assets/demo2/logowanie.jpg`): przyciski narysowane na grafice są aktywne —
+  „Zaloguj się” i „Zarejestruj się / Utwórz konto” otwierają okienko z formularzem programu, „Poznaj możliwości”
+  i „Przewiń w dół” — okienko z opisem systemu; na telefonie przyciski pod grafiką,
+- **plac składowy na pulpicie** (`plac-zabrze.jpg`): zdjęcie placu RiC Zabrze z oznaczeniami — zielony obszar zrębki
+  przeznaczonej na pociąg (wypełnienie = ilość przygotowana pod załadunek), **czoło pryzmy** (linia ładowania pociągu),
+  punkty poboru próbek P1–P5 i pozostała pryzma RiC; zrębka na placu z księgi magazynowej, pojemność pryzmy
+  (60 × 15 × 5 m, przekrój trójkątny = 2 250 m³), liczba wagonów; administrator przeciąga narożniki i punkty
+  („Edytuj układ”), wpisuje wymiary i ilość pod załadunek — zapis z audytem (`yard.save`, `app/src/yard.js`).
+
+**Zmiany graficzne** — przewodnik [docs/GRAFIKA.md](docs/GRAFIKA.md): gdzie są kolory, motywy, ekrany i ikony;
+`npm run dev` buduje program po każdym zapisie pliku (podgląd w przeglądarce — F5).
+
+**Wydajność** (wyniki identyczne jak dotąd — sprawdzone porównaniem bajt w bajt na bazach 3 i 15 tys. operacji)
+- zapis operacji przy dużej bazie ok. 4 razy szybszy (15 tys. operacji: 34 → 8 ms), raporty z filtrem produktu
+  i raporty roczne do kilkudziesięciu razy szybsze, jedno odświeżenie ekranu przy serii zmian innych użytkowników.
+  Szczegóły i dalsze propozycje: [docs/WYDAJNOSC.md](docs/WYDAJNOSC.md).
+
+**Architektura** — opis warstw i struktury folderów: [docs/ARCHITEKTURA.md](docs/ARCHITEKTURA.md).
 
 ## Nowe w 3.14.0
 * **Trzy instalatory pod nowymi nazwami**, każdy wielostanowiskowy (serwer SQLite + praca w przeglądarce na wielu komputerach i telefonach):
@@ -590,11 +775,11 @@ Różnice:
 
 Uruchom instalator wariantu — **`ResInvestERP_SerwerFirma.exe`**, **`ResInvestERP_GoogleSerwer.exe`** albo **`ResInvestERP_SerwerNoLimit.exe`** ([opis wariantów](docs/INSTALATORY_3_12.md); budowanie — niżej) — i wybierz:
 
-* **Pełna instalacja** — program + serwer. Instalator dołącza środowisko Node.js (`runtime\node.exe`),
+* **Pełna instalacja** — program + serwer. Instalator dołącza Node.js 24 (`runtime\node.exe`) i PostgreSQL 17,
   tworzy folder danych `C:\ProgramData\ResInvestERP` i skróty w menu Start:
   *ResInvest ERP Serwer — uruchom*, *ResInvest ERP (serwer) — otwórz w przeglądarce*, *Kopia zapasowa bazy teraz*,
-  *Kontrola spójności bazy*, *Folder danych serwera*, *Konfiguracja poczty i adresu (server.env)*, *Instrukcja*. Opcjonalnie: autostart serwera przy logowaniu
-  do Windows i reguła zapory dla portu 8080 (dostęp z sieci lokalnej).
+  *Kontrola spójności bazy*, *Folder danych serwera*, *Konfiguracja poczty i adresu (server.env)*, *Instrukcja*. *Przywracanie kopii*, *HTTPS*, *Klucz kopii* (wariant Firma). Serwer działa jako usługa
+  i startuje razem z Windows (opcja domyślnie włączona); opcjonalnie reguła zapory dla portu 8080 (dostęp z sieci lokalnej).
 * **Tylko program** — sam plik HTML (tryb lokalny), bez serwera.
 
 Instalator jest dostępny po polsku, czesku i angielsku. Odinstalowanie **nie usuwa** danych serwera, pliku
@@ -602,8 +787,8 @@ Instalator jest dostępny po polsku, czesku i angielsku. Odinstalowanie **nie us
 
 ### Pierwsze uruchomienie serwera
 
-1. Menu Start → *ResInvest ERP Serwer — uruchom* (okno konsoli musi pozostać otwarte; przy autostarcie działa zminimalizowane).
-2. Przeglądarka otworzy `http://localhost:8080/` → zaloguj się kontem **`magazyn@resinvest.group`** z hasłem startowym
+1. Serwer działa jako usługa Windows, nie trzeba niczego uruchamiać (gdy został zatrzymany: menu Start → *ResInvest ERP Serwer — uruchom*).
+2. **Na komputerze serwera** otwórz `http://localhost:8080/` → zaloguj się kontem **`magazyn@resinvest.group`** z hasłem startowym
    **`Admin1234`** i ustaw własne hasło (wymagane). Baza jest pusta: magazyny RiC Zabrze, RiC Brąszewice, RiC Rokitki,
    katalog produktów. (Gdy `initialAdmin` w `config\server.config.json` jest pusty — ekran **Pierwsze uruchomienie**
    z własnym adresem, hasłem i opcją danych przykładowych.)
@@ -697,13 +882,17 @@ Zmienne środowiskowe: `RIW_PORT`, `RIW_HOST`, `RIW_DATA`, `RIW_TODAY` (tylko te
 Plik z kluczem nie trafia do repozytorium (`.gitignore`).
 
 ```bash
-npm run server                          # uruchomienie (Node.js ≥ 22.13)
+npm run server                          # uruchomienie (Node.js ≥ 24)
 node server/riw-server.mjs --open       # … i otwarcie przeglądarki
 node server/riw-server.mjs --backup-now # kopia bazy teraz (działa także przy pracującym serwerze)
 node server/riw-server.mjs --check      # kontrola spójności bazy i łańcucha skrótów dziennika
 node server/riw-server.mjs --restore <plik.sqlite>      # przywrócenie kopii (serwer zatrzymany)
 node server/riw-server.mjs --reset-password <login>     # hasło tymczasowe (serwer zatrzymany)
 node server/riw-server.mjs --mail-test <adres>          # wiadomość próbna — sprawdzenie konfiguracji poczty
+node server/riw-server.mjs --reset-2fa <login>          # wyłączenie logowania dwuetapowego (utrata telefonu)
+node server/riw-server.mjs --tls-setup [nazwa …]        # certyfikat i włączenie HTTPS
+node server/riw-server.mjs --backup-key                 # klucz szyfrowania drugiej kopii
+node server/riw-server.mjs --decrypt <plik.enc> <plik>  # odszyfrowanie kopii lub skanu
 ```
 
 Folder danych: `resinvest.sqlite` (baza: stan, dziennik zmian, konta, sesje, tokeny e-mail, kolejka wysyłek),
@@ -743,7 +932,7 @@ resinvest-erp/
 
 ## Budowanie i testy
 
-Wymagany **Node.js ≥ 22.13** (moduł `node:sqlite`).
+Wymagany **Node.js ≥ 24** (moduł `node:sqlite`).
 
 ```bash
 cd resinvest-erp
